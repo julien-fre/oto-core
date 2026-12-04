@@ -20,7 +20,7 @@ Endpoints covered:
   seniority)
 - GET  /contact/optOut   — Compliance API: every contact that opted out (paged, `pageKey`)
 - GET  /contact/optOut/email/{email} — has this email opted out? (200 = yes, 404 = no)
-- GET  /contact/optOut/id/{id}       — same, by Cognism contact id
+- GET  /contact/optOut/id/{redeemId} — same, by redeemId (Cognism's example decodes to contact;position;company)
 
 Pagination: cursor (`lastReturnedKey`), NOT an offset — Cognism does not allow
 skipping a page (you must paginate sequentially from the start).
@@ -367,8 +367,8 @@ class CognismClient:
         return self._request("GET", "contact/optOut", params=params)
 
     def _opt_out_lookup(self, path: str) -> Dict[str, Any]:
-        """Cognism answers 200 when the contact HAS opted out and 404 when it
-        has not — a 404 here is an answer, not an error. Any other status
+        """Cognism answers 200 when the contact HAS opted out and 404 when no
+        opt-out matches this exact value — a 404 here is an answer, not an error. Any other status
         (401, 5xx…) propagates."""
         try:
             data = self._request("GET", path)
@@ -384,8 +384,13 @@ class CognismClient:
             raise ValueError("opt_out_by_email requires an email.")
         return self._opt_out_lookup(f"contact/optOut/email/{quote(email.strip(), safe='@')}")
 
-    def opt_out_by_id(self, contact_id: str) -> Dict[str, Any]:
-        """`{"opted_out": bool, "record"?}` for one Cognism contact id."""
-        if not contact_id or not contact_id.strip():
-            raise ValueError("opt_out_by_id requires a contact id.")
-        return self._opt_out_lookup(f"contact/optOut/id/{quote(contact_id.strip(), safe='')}")
+    def opt_out_by_id(self, redeem_id: str) -> Dict[str, Any]:
+        """`{"opted_out": bool, "record"?}` for one contact, by its `redeemId`
+        (search/enrich/redeem field). Cognism's own example id is a base64
+        `contactId;positionId;accountId` — a redeemId, not the bare contact
+        `id`; a bare id is likely to answer 404, i.e. "no opt-out found for
+        this exact value", not proof of consent. The email lookup is the
+        reliable check when an email is known."""
+        if not redeem_id or not redeem_id.strip():
+            raise ValueError("opt_out_by_id requires a redeemId.")
+        return self._opt_out_lookup(f"contact/optOut/id/{quote(redeem_id.strip(), safe='')}")
