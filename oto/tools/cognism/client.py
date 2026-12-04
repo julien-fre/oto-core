@@ -18,6 +18,9 @@ Endpoints covered:
   (regions, countries, states, industries, sic, isic, naics, skills,
   technologies, companySizes, companyTypes, jobFunctions, managementLevels,
   seniority)
+- GET  /contact/optOut   — Compliance API: every contact that opted out (paged, `pageKey`)
+- GET  /contact/optOut/email/{email} — has this email opted out? (200 = yes, 404 = no)
+- GET  /contact/optOut/id/{id}       — same, by Cognism contact id
 
 Pagination: cursor (`lastReturnedKey`), NOT an offset — Cognism does not allow
 skipping a page (you must paginate sequentially from the start).
@@ -43,6 +46,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 import requests
+from urllib.parse import quote
 
 from ..common.credentials import require
 from .enums import validate_enum_filters
@@ -345,3 +349,43 @@ class CognismClient:
                 "lastReturnedKey": last_returned_key or "",
             }
         return self._request("GET", f"filter/{endpoint}", params=params)
+
+    # ---- compliance (opt-out) — free, no credits ----------------------------
+
+    def opt_out_list(
+        self,
+        *,
+        page_size: int = 100,
+        page_key: Optional[str] = None,
+    ) -> Any:
+        """Page of contacts that opted out of Cognism (Compliance API).
+        `page_key` = the key returned by the previous page (omitted = first
+        page)."""
+        params: Dict[str, Any] = {"pageSize": page_size}
+        if page_key:
+            params["pageKey"] = page_key
+        return self._request("GET", "contact/optOut", params=params)
+
+    def _opt_out_lookup(self, path: str) -> Dict[str, Any]:
+        """Cognism answers 200 when the contact HAS opted out and 404 when it
+        has not — a 404 here is an answer, not an error. Any other status
+        (401, 5xx…) propagates."""
+        try:
+            data = self._request("GET", path)
+        except requests.HTTPError as e:
+            if getattr(e.response, "status_code", None) == 404:
+                return {"opted_out": False}
+            raise
+        return {"opted_out": True, "record": data}
+
+    def opt_out_by_email(self, email: str) -> Dict[str, Any]:
+        """`{"opted_out": bool, "record"?}` for one email address."""
+        if not email or not email.strip():
+            raise ValueError("opt_out_by_email requires an email.")
+        return self._opt_out_lookup(f"contact/optOut/email/{quote(email.strip(), safe='@')}")
+
+    def opt_out_by_id(self, contact_id: str) -> Dict[str, Any]:
+        """`{"opted_out": bool, "record"?}` for one Cognism contact id."""
+        if not contact_id or not contact_id.strip():
+            raise ValueError("opt_out_by_id requires a contact id.")
+        return self._opt_out_lookup(f"contact/optOut/id/{quote(contact_id.strip(), safe='')}")
