@@ -19,7 +19,7 @@ Endpoints covered:
   technologies, companySizes, companyTypes, jobFunctions, managementLevels,
   seniority)
 - GET  /contact/optOut   — Compliance API: every contact that opted out (paged, `pageKey`)
-- GET  /contact/optOut/email/{email} — has this email opted out? (200 = yes, 404 = no)
+- GET  /contact/optOut/email/{email} — has this email opted out? (200 = yes; see `_opt_out_lookup` for 404)
 - GET  /contact/optOut/id/{redeemId} — same, by redeemId (Cognism's example decodes to contact;position;company)
 
 Pagination: cursor (`lastReturnedKey`), NOT an offset — Cognism does not allow
@@ -37,6 +37,10 @@ department, sort_fields, the accountSearchOptions enums) are validated
 client-side (`enums.validate_enum_filters`): an out-of-list value raises an
 explicit `ValueError` rather than letting through a request that answers 200
 with an empty page (the most likely silent failure mode here).
+
+The Compliance API (`/contact/optOut…`) was not checked on a real call: its base
+path and the body of its 404 are taken from Cognism's documentation. The lookup
+therefore fails closed (see `_opt_out_lookup`).
 
 Requires: requests
 """
@@ -368,12 +372,16 @@ class CognismClient:
 
     def _opt_out_lookup(self, path: str) -> Dict[str, Any]:
         """Cognism answers 200 when the contact HAS opted out and 404 when no
-        opt-out matches this exact value — a 404 here is an answer, not an error. Any other status
-        (401, 5xx…) propagates."""
+        opt-out matches this exact value. This is a do-not-contact check, so it
+        fails closed: a 404 reads as "no opt-out" only when its body is a JSON
+        object that is not a route error (no `path` echoed back, as a server
+        does for a route it does not know). Any other 404 (a moved route, an
+        HTML page, an empty body) and any other status (401, 5xx…) raise. Not
+        checked on a real call."""
         try:
             data = self._request("GET", path)
         except requests.HTTPError as e:
-            if getattr(e.response, "status_code", None) == 404:
+            if getattr(e.response, "status_code", None) == 404 and _no_opt_out_answer(e.response):
                 return {"opted_out": False}
             raise
         return {"opted_out": True, "record": data}
@@ -394,3 +402,14 @@ class CognismClient:
         if not redeem_id or not redeem_id.strip():
             raise ValueError("opt_out_by_id requires a redeemId.")
         return self._opt_out_lookup(f"contact/optOut/id/{quote(redeem_id.strip(), safe='')}")
+
+
+def _no_opt_out_answer(response: Any) -> bool:
+    """A 404 body that reads as Cognism's own "no opt-out for this value": a
+    JSON object, without the `path` a server echoes for a route it does not
+    know. Anything else is not an answer about the contact."""
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and "path" not in body

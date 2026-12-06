@@ -375,6 +375,20 @@ def test_opt_out_404_means_not_opted_out(c, monkeypatch):
     assert c.opt_out_by_id("abc=") == {"opted_out": False}
 
 
+@pytest.mark.parametrize("body", [
+    None,
+    "<html>Not Found</html>",
+    [],
+    {"timestamp": "2026-12-07T08:00:00Z", "status": 404, "error": "Not Found", "path": "/api/search/contact/optOut/email/a@b.io"},
+])
+def test_opt_out_fails_closed_on_a_404_that_is_not_an_answer(c, monkeypatch, body):
+    """A route 404, an HTML page or an empty body says nothing about the contact: it raises."""
+    from requests import HTTPError
+    _answer(monkeypatch, 404, body)
+    with pytest.raises(HTTPError):
+        c.opt_out_by_email("a@b.io")
+
+
 def test_opt_out_by_id_escapes_base64(c, monkeypatch):
     seen = _answer(monkeypatch, 200, {})
     c.opt_out_by_id("ab/c+d=")
