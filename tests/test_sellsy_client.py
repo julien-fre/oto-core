@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from oto.tools.common.errors import UpstreamHTTPError
+from oto.tools.sellsy import _retry as sc_retry
 from oto.tools.sellsy import client as sc
 
 
@@ -399,7 +400,7 @@ def test_429_second_quota_waits_to_the_next_second(monkeypatch):
     c = sc.SellsyClient(access_token="t")
     slept = _fast(c, now=1000.5)
     c.request("POST", "companies", json={"name": "x"})   # a 429 is retried for a POST too
-    assert slept == [pytest.approx(0.75)]
+    assert slept == [pytest.approx(0.55)]   # 0.5 s to the boundary + 0.05 minimum jitter
 
 
 def test_429_minute_quota_waits_to_the_minute_boundary(monkeypatch):
@@ -455,15 +456,18 @@ def test_jitter_adds_at_most_half_the_delay(monkeypatch):
     assert 0.5 < slept[0] < 0.75
 
 
-def test_total_wait_is_bounded_across_requests_of_one_client(monkeypatch):
+def test_wait_budget_is_per_request_not_per_client(monkeypatch):
     _seq(monkeypatch, [_Resp(429, {}, {"Retry-After": "4"}), _Resp(200, {}),
+                       _Resp(429, {}, {"Retry-After": "4"}), _Resp(200, {}),
+                       _Resp(429, {}, {"Retry-After": "4"}),
                        _Resp(429, {}, {"Retry-After": "4"})])
-    c = sc.SellsyClient(access_token="t", retry=sc.RetryPolicy(max_total_wait=6))
+    c = sc.SellsyClient(access_token="t", max_retry_wait=6)
     slept = _fast(c)
     c.request("GET", "companies")
+    c.request("GET", "companies")        # a second request has its own 6 s
     with pytest.raises(sc.SellsyQuotaExhausted):
-        c.request("GET", "companies")    # 4 s more would overrun the 6 s budget
-    assert slept == [4.0] and c.waited == 4.0
+        c.request("GET", "companies")    # 4 s + 4 s would overrun this request's 6 s
+    assert slept == [4.0, 4.0, 4.0] and c.waited == 12.0
 
 
 @pytest.mark.parametrize("method", ["GET", "PUT", "DELETE"])
@@ -510,3 +514,181 @@ def test_5xx_retries_are_bounded(monkeypatch):
     with pytest.raises(UpstreamHTTPError) as e:
         c.request("GET", "companies")
     assert e.value.status_code == 503 and len(calls) == 4
+
+
+# --- jitter, rafale, minute, écritures -------------------------------------------
+
+def _second_429():
+    return _Resp(429, {"error": {"code": 429, "message": "The quota per second has been exceeded"}},
+                 {"X-Quota-Remaining-By-Second": "-1", "X-Quota-Remaining-By-Minute": "90",
+                  "X-Quota-Remaining-By-Day": "49000"})
+
+
+@pytest.mark.parametrize("rand", [0.0, 0.3, 0.999])
+def test_second_wait_jitter_stays_in_range(rand):
+    pol = sc.RetryPolicy()
+    first = sc_retry.second_wait(pol, 1000.25, 1, lambda: rand)
+    # 0.75 s to the boundary, + [0.05, 0.5) of jitter, + 0 or 1 whole second
+    assert 0.75 + 0.05 <= first < 0.75 + 0.5 + 1 + 1e-9
+    later = sc_retry.second_wait(pol, 1000.25, 9, lambda: rand)
+    assert later < 0.75 + 0.5 + pol.second_spread_max + 1e-9
+    # 35 callers refused this second → spread over up to 4 more seconds at once
+    crowded = [sc_retry.second_wait(pol, 1000.25, 1, lambda: r, overflow=35)
+               for r in (0.0, 0.999)]
+    assert crowded[0] < 1.25 and 0.75 + 4 <= crowded[1] < 0.75 + 0.5 + 4
+
+
+def test_second_wait_jitter_is_spread():
+    import random
+    rng = random.Random(7)
+    waits = [sc_retry.second_wait(sc.RetryPolicy(), 1000.0, 1, rng.random) for _ in range(400)]
+    frac = sorted(w % 1.0 for w in waits)
+    assert frac[0] >= 0.05 and frac[-1] < 0.5          # sub-second jitter in [0.05, 0.5)
+    assert frac[-1] - frac[0] > 0.3                    # actually random, not a constant
+    assert {int(w) for w in waits} == {1, 2}           # 0 or 1 extra second on the 1st refusal
+
+
+def test_second_429s_are_retried_beyond_max_attempts(monkeypatch):
+    calls = _seq(monkeypatch, [_second_429()] * 7 + [_Resp(200, {"ok": 1})])
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c)
+    assert c.request("GET", "companies") == {"ok": 1}
+    assert len(calls) == 8 and len(slept) == 7         # max_attempts (4) does not cap them
+
+
+def test_second_retries_are_bounded(monkeypatch):
+    calls = _seq(monkeypatch, [_second_429()] * 20)
+    c = sc.SellsyClient(access_token="t")
+    _fast(c)
+    with pytest.raises(sc.SellsyQuotaExhausted) as e:
+        c.request("GET", "companies")
+    assert len(calls) == sc.RetryPolicy().second_retries + 1 and e.value.window == "second"
+
+
+def _simulate_burst(seed, *, start=0.0, minute_used=0, n=50):
+    """A simulated Sellsy (10 req/s, 150/min, a refusal counts against the minute)
+    and `n` callers starting together at `start`. Returns (ok, sent, per_minute)."""
+    import heapq
+    import random
+    pol = sc.RetryPolicy()
+    rng = random.Random(seed)
+    per_second, per_minute = {}, {int(start // 60): minute_used}
+    events = [(start + rng.random() * 0.05, i) for i in range(n)]
+    heapq.heapify(events)
+    retries = {i: {} for i in range(n)}
+    waited = {i: 0.0 for i in range(n)}
+    sent = ok = 0
+    while events:
+        t, i = heapq.heappop(events)
+        sent += 1
+        sec, mn = int(t), int(t // 60)
+        per_minute[mn] = per_minute.get(mn, 0) + 1
+        per_second[sec] = per_second.get(sec, 0) + 1
+        if per_second[sec] <= 10 and per_minute[mn] <= 150:
+            ok += 1
+            continue
+        headers = {"X-Quota-Remaining-By-Second": str(10 - per_second[sec]),
+                   "X-Quota-Remaining-By-Minute": str(150 - per_minute[mn])}
+        d = sc_retry.decide(status=429, method="POST", idempotent=None,
+                            retries=retries[i], headers=headers, retry_after=None,
+                            now=t, budget_left=pol.max_total_wait - waited[i],
+                            policy=pol, rand=rng.random)
+        assert d.wait is not None, f"seed {seed}: call {i} gave up ({d})"
+        retries[i][d.kind] = retries[i].get(d.kind, 0) + 1
+        waited[i] += d.wait
+        heapq.heappush(events, (t + d.wait, i))
+    return ok, sent, per_minute
+
+
+def test_burst_meeting_an_exhausted_minute_still_succeeds():
+    """50 callers at the very start of a minute whose quota is already used up:
+    all wait for the next minute, wake within 2 s of each other, then share the
+    per-second quota — none runs out of its 75 s."""
+    for seed in range(20):
+        ok, _, _ = _simulate_burst(seed, start=0.5, minute_used=150)
+        assert ok == 50
+
+
+def test_burst_of_50_concurrent_calls_all_succeed_with_bounded_requests():
+    """50 callers starting together: every call succeeds, the minute quota is not
+    burnt by the retries, and each request stays within its retry limits."""
+    totals = []
+    for seed in range(20):
+        ok, sent, per_minute = _simulate_burst(seed)
+        assert ok == 50
+        # the first wave alone costs 90 (50 sent, 40 refused); retries add little
+        assert sent <= 110, f"seed {seed}: {sent} requests for 50 calls"
+        assert max(per_minute.values()) <= 150
+        totals.append(sent)
+    assert sum(totals) / len(totals) < 102
+
+
+def test_minute_quota_waits_beyond_30_s_to_the_boundary(monkeypatch):
+    calls = _seq(monkeypatch, [_Resp(429, {}, {"X-Quota-Remaining-By-Second": "5",
+                                               "X-Quota-Remaining-By-Minute": "-3"}),
+                               _Resp(200, {"ok": 1})])
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c, now=1200 + 2.0)    # 58 s before the minute ends
+    assert c.request("GET", "companies") == {"ok": 1}
+    assert slept == [pytest.approx(58.25)] and len(calls) == 2
+
+
+def test_minute_wait_jitter_is_at_most_two_seconds(monkeypatch):
+    _seq(monkeypatch, [_Resp(429, {}, {"X-Quota-Remaining-By-Minute": "0"}),
+                       _Resp(200, {})])
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c, now=1200 + 1.0)
+    c._rand = lambda: 0.999
+    c.request("GET", "companies")
+    assert 59.25 < slept[0] < 61.25
+
+
+def test_minute_wait_over_the_budget_names_the_reset(monkeypatch):
+    calls = _seq(monkeypatch, [_Resp(429, {}, {"X-Quota-Remaining-By-Minute": "0"})])
+    c = sc.SellsyClient(access_token="t", max_retry_wait=20)
+    slept = _fast(c, now=1200 + 10.0)   # 50 s to go: over the 20 s this call may wait
+    with pytest.raises(sc.SellsyQuotaExhausted) as e:
+        c.request("GET", "companies")
+    assert slept == [] and len(calls) == 1 and e.value.window == "minute"
+    assert e.value.retry_after == pytest.approx(50.25)
+    msg = str(e.value)
+    assert "per-minute" in msg and "resets at 00:21:00 UTC" in msg and "51 s" in msg
+
+
+def test_second_minute_refusal_after_a_minute_wait_overruns_the_budget(monkeypatch):
+    _seq(monkeypatch, [_Resp(429, {}, {"X-Quota-Remaining-By-Minute": "0"})] * 3)
+    c = sc.SellsyClient(access_token="t")    # 75 s: one wait to the minute, not two
+    clock = [1200 + 1.0]
+    c._clock = lambda: clock[0]
+    c._rand = lambda: 0.0
+    slept = []
+
+    def sleep(w):
+        slept.append(w)
+        clock[0] += w
+    c._sleep = sleep
+    with pytest.raises(sc.SellsyQuotaExhausted) as e:
+        c.request("GET", "companies")
+    assert len(slept) == 1 and e.value.window == "minute"
+
+
+@pytest.mark.parametrize("call", [
+    lambda c: c.create_record("companies", {"name": "x"}),
+    lambda c: c.update_record("companies", 1, {"name": "y"}),
+    lambda c: c.patch_record("opportunities", 1, {"name": "y"}),
+    lambda c: c.delete_record("companies", 1),
+    lambda c: c.act("invoices", 1, "validate"),
+], ids=["POST", "PUT", "PATCH", "DELETE", "action"])
+def test_429_is_retried_on_every_write(monkeypatch, call):
+    calls = _seq(monkeypatch, [_second_429(), _Resp(200, {"id": 1})])
+    c = sc.SellsyClient(access_token="t")
+    _fast(c)
+    assert call(c) == {"id": 1}
+    assert len(calls) == 2 and calls[0]["method"] == calls[1]["method"]
+    assert calls[0].get("json") == calls[1].get("json")
+
+
+def test_constructor_kwargs_override_the_policy():
+    c = sc.SellsyClient(access_token="t", max_retry_wait=12, max_attempts=2)
+    assert c.retry.max_total_wait == 12.0 and c.retry.max_attempts == 2
+    assert sc.SellsyClient(access_token="t").retry.max_total_wait == 75.0

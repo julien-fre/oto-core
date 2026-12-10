@@ -24,8 +24,10 @@ payments, catalog). The v2 API is **uniform**: every resource exposes
 Quotas: Sellsy counts per second/minute/day/month, per Sellsy account and across
 all its integrations, and returns 429; the remainder is readable in the
 `X-Quota-Remaining-By-*` headers, exposed as `last_quota` after each call. A 429
-is retried here, and a 502/503/504 on an idempotent request, within bounds
-(`_retry.py`); a day or month quota at zero fails at once (`SellsyQuotaExhausted`).
+is retried here whatever the method (it was not processed), and a 502/503/504 on
+an idempotent request, within bounds (`_retry.py`): up to the next second with
+jitter, up to the next minute (75 s per request by default, `max_retry_wait=`);
+a day or month quota at zero fails at once (`SellsyQuotaExhausted`).
 
 Docs: https://docs.sellsy.com/api/v2/
 
@@ -36,7 +38,9 @@ from __future__ import annotations
 import hashlib
 import random
 import re
+import threading
 import time
+from dataclasses import replace
 from typing import Any, Callable, Dict, List, Optional
 
 import requests
@@ -68,7 +72,9 @@ class SellsyClient:
                  client_secret: Optional[str] = None, timeout: int = 30, *,
                  access_token: Optional[str] = None,
                  renew_token: Optional[Callable[[str], str]] = None,
-                 retry: Optional[RetryPolicy] = None):
+                 retry: Optional[RetryPolicy] = None,
+                 max_retry_wait: Optional[float] = None,
+                 max_attempts: Optional[int] = None):
         """
         Args:
             client_id: Client ID of a personal API v2 access (client_credentials).
@@ -79,6 +85,11 @@ class SellsyClient:
             renew_token: with `access_token` — called with the token Sellsy refused
                 (401), returns a new one; the call is replayed once with it.
             retry: bounds of the 429/5xx retries (`RetryPolicy()` by default).
+            max_retry_wait: seconds one request may spend waiting on retries
+                (`retry.max_total_wait`, 75 s by default: room for one wait to the
+                next minute). Lower it when the caller cannot wait that long.
+            max_attempts: attempts per request after a 5xx or a 429 without
+                quota headers (`retry.max_attempts`).
         """
         self.timeout = timeout
         self._access_token = access_token or None
@@ -88,13 +99,20 @@ class SellsyClient:
             self.client_secret = require(client_secret, "SELLSY_CLIENT_SECRET")
         else:
             self.client_id = self.client_secret = None
-        self.retry = retry or RetryPolicy()
+        policy = retry or RetryPolicy()
+        if max_retry_wait is not None:
+            policy = replace(policy, max_total_wait=float(max_retry_wait))
+        if max_attempts is not None:
+            policy = replace(policy, max_attempts=int(max_attempts))
+        self.retry = policy
         self.session = requests.Session()
         # Remaining quotas of the LAST call (X-Quota-Remaining-By-*), useful for
         # deciding on a batch: Sellsy counts even requests that error out.
         self.last_quota: Dict[str, int] = {}
-        # Seconds already waited by this client on retries (bounded by `retry`).
+        # Seconds waited on retries by all requests of this client (a counter; the
+        # bound, `retry.max_total_wait`, applies to each request).
         self.waited = 0.0
+        self._lock = threading.Lock()
         self._sleep = time.sleep
         self._clock = time.time
         self._rand = random.random
@@ -153,9 +171,9 @@ class SellsyClient:
           `/search`, passes `True`), within `self.retry` (`_retry.py`).
         """
         url = f"{self.BASE_URL}/{path.lstrip('/')}"
-        attempt = 0
+        retries: Dict[str, int] = {}
+        waited = 0.0
         while True:
-            attempt += 1
             resp = self.session.request(
                 method, url,
                 params=self._encode_params(params),
@@ -168,22 +186,24 @@ class SellsyClient:
             if resp.status_code == 401 and retry_auth:
                 retry_auth = False
                 if self.invalidate_token():
-                    attempt -= 1  # a re-auth is not a retry
-                    continue
+                    continue  # a re-auth is not a retry
             if resp.status_code not in (429, 502, 503, 504):
                 break
             decision = decide(
                 status=resp.status_code, method=method, idempotent=idempotent,
-                attempt=attempt, headers=resp.headers,
+                retries=retries, headers=resp.headers,
                 retry_after=retry_after_seconds(resp), now=self._clock(),
-                budget_left=max(0.0, self.retry.max_total_wait - self.waited),
-                policy=self.retry, rand=self._rand())
+                budget_left=max(0.0, self.retry.max_total_wait - waited),
+                policy=self.retry, rand=self._rand)
             if decision.wait is None:
                 if resp.status_code == 429:
                     raise self._quota_error(path.lstrip('/'), method, decision)
                 break
+            retries[decision.kind] = retries.get(decision.kind, 0) + 1
             self._sleep(decision.wait)
-            self.waited += decision.wait
+            waited += decision.wait
+            with self._lock:
+                self.waited += decision.wait
         raise_for_upstream(resp, service="sellsy")
         return resp.json() if resp.content else {}
 
@@ -194,6 +214,13 @@ class SellsyClient:
             detail = (f"the Sellsy account's {adj} API quota is used up "
                       "(shared by all its integrations): no retry can succeed before "
                       f"the {window} ends")
+        elif window == "minute" and decision.retry_after is not None:
+            resets = time.strftime("%H:%M:%S UTC", time.gmtime(
+                self._clock() + decision.retry_after))
+            detail = ("the Sellsy account's per-minute API quota is used up (shared by "
+                      f"all its integrations): it resets at {resets}, in about "
+                      f"{int(decision.retry_after) + 1} s — longer than this call may "
+                      "wait")
         elif decision.retry_after is not None:
             detail = (f"Sellsy API quota exhausted{f' for this {window}' if window else ''}"
                       f" — retry in about {int(decision.retry_after) + 1} s")
