@@ -289,3 +289,220 @@ def test_une_307_du_serveur_de_jetons_n_emporte_pas_le_secret(monkeypatch):
     assert seen["kw"]["allow_redirects"] is False
     assert e.value.location == "https://ailleurs.test/token"
     assert "SECRET" not in str(e.value) and seen["api"] == 0
+
+
+# --- chemins de ressource -----------------------------------------------------
+
+@pytest.mark.parametrize("path", ["opportunities/pipelines/5/steps", "companies/42/contacts",
+                                  "credit-notes", "opportunities/pipelines"])
+def test_resource_accepts_numeric_id_segments(path):
+    assert sc.SellsyClient._resource(path) == path
+
+
+@pytest.mark.parametrize("path", ["5/steps", "opportunities//steps", "opportunities/../x",
+                                  "opportunities/5/", "/companies", "companies/5.1",
+                                  "companies/5a", "companies?x=1", ""])
+def test_resource_still_refuses_escapes(path):
+    with pytest.raises(ValueError):
+        sc.SellsyClient._resource(path)
+
+
+def test_ref_steps_path_goes_through(capture):
+    _client().list_records("opportunities/pipelines/5/steps", limit=10)
+    assert capture["url"].endswith("/v2/opportunities/pipelines/5/steps")
+
+
+# --- jeton d'un consentement (authorization code) ------------------------------
+
+def _seq(monkeypatch, responses):
+    """`Session.request` rend `responses` dans l'ordre ; renvoie la liste des appels."""
+    calls = []
+    it = iter(responses)
+
+    def fake_request(self, method, url, **kwargs):
+        calls.append({"method": method, "url": url, **kwargs})
+        return next(it)
+
+    monkeypatch.setattr(sc.requests.Session, "request", fake_request)
+    return calls
+
+
+def _no_token_endpoint(monkeypatch):
+    def boom(self, *a, **k):
+        raise AssertionError("no client_credentials call with an access token")
+    monkeypatch.setattr(sc.requests.Session, "post", boom)
+
+
+def _fast(c, now=1000.5):
+    slept = []
+    c._sleep = slept.append
+    c._clock = lambda: now
+    c._rand = lambda: 0.0
+    return slept
+
+
+def test_access_token_is_used_as_bearer_without_client_credentials(monkeypatch):
+    _no_token_endpoint(monkeypatch)
+    calls = _seq(monkeypatch, [_Resp(200, {"data": []})])
+    c = sc.SellsyClient(access_token="at-1")
+    c.list_records("companies")
+    assert calls[0]["headers"]["Authorization"] == "Bearer at-1"
+
+
+def test_401_with_access_token_renews_through_the_callback_once(monkeypatch):
+    _no_token_endpoint(monkeypatch)
+    calls = _seq(monkeypatch, [_Resp(401, {"error": "expired"}), _Resp(200, {"ok": 1})])
+    renewed = []
+
+    def renew(old):
+        renewed.append(old)
+        return "at-2"
+
+    c = sc.SellsyClient(access_token="at-1", renew_token=renew)
+    assert c.request("GET", "teams") == {"ok": 1}
+    assert renewed == ["at-1"]
+    assert [x["headers"]["Authorization"] for x in calls] == ["Bearer at-1", "Bearer at-2"]
+
+
+def test_401_with_access_token_and_no_callback_surfaces(monkeypatch):
+    _no_token_endpoint(monkeypatch)
+    calls = _seq(monkeypatch, [_Resp(401, {"error": "expired"})])
+    with pytest.raises(UpstreamHTTPError) as e:
+        sc.SellsyClient(access_token="at-1").request("GET", "teams")
+    assert e.value.status_code == 401 and len(calls) == 1
+
+
+def test_client_credentials_still_required_without_access_token():
+    from oto.tools.common.credentials import MissingCredential
+    with pytest.raises(MissingCredential):
+        sc.SellsyClient()
+
+
+# --- 429 et 5xx ------------------------------------------------------------------
+
+def test_429_with_retry_after_waits_that_long(monkeypatch):
+    calls = _seq(monkeypatch, [_Resp(429, {}, {"Retry-After": "2"}), _Resp(200, {"ok": 1})])
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c)
+    assert c.request("GET", "companies") == {"ok": 1}
+    assert slept == [2.0] and len(calls) == 2
+
+
+def test_429_second_quota_waits_to_the_next_second(monkeypatch):
+    _seq(monkeypatch, [_Resp(429, {}, {"X-Quota-Remaining-By-Second": "0",
+                                       "X-Quota-Remaining-By-Minute": "50"}),
+                       _Resp(200, {"ok": 1})])
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c, now=1000.5)
+    c.request("POST", "companies", json={"name": "x"})   # a 429 is retried for a POST too
+    assert slept == [pytest.approx(0.75)]
+
+
+def test_429_minute_quota_waits_to_the_minute_boundary(monkeypatch):
+    _seq(monkeypatch, [_Resp(429, {}, {"X-Quota-Remaining-By-Second": "3",
+                                       "X-Quota-Remaining-By-Minute": "0"}),
+                       _Resp(200, {"ok": 1})])
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c, now=1200 + 50.0)   # 10 s before the minute ends
+    c.request("GET", "companies")
+    assert slept == [pytest.approx(10.25)]
+
+
+def test_429_minute_wait_beyond_budget_fails_fast_with_retry_after(monkeypatch):
+    calls = _seq(monkeypatch, [_Resp(429, {}, {"X-Quota-Remaining-By-Minute": "0"})])
+    c = sc.SellsyClient(access_token="t", retry=sc.RetryPolicy(max_total_wait=5))
+    slept = _fast(c, now=1200 + 10.0)   # 50 s to go
+    with pytest.raises(sc.SellsyQuotaExhausted) as e:
+        c.request("GET", "companies")
+    assert slept == [] and len(calls) == 1
+    assert e.value.status_code == 429 and e.value.window == "minute"
+    assert e.value.retry_after == pytest.approx(50.25)
+
+
+@pytest.mark.parametrize("window", ["Day", "Month"])
+def test_429_day_or_month_quota_is_never_retried(monkeypatch, window):
+    calls = _seq(monkeypatch, [_Resp(429, {}, {f"X-Quota-Remaining-By-{window}": "0",
+                                               "X-Quota-Remaining-By-Second": "0"})])
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c)
+    with pytest.raises(sc.SellsyQuotaExhausted) as e:
+        c.request("GET", "companies")
+    assert slept == [] and len(calls) == 1
+    assert e.value.window == window.lower()
+    assert ("daily" if window == "Day" else "monthly") in str(e.value)
+
+
+def test_429_without_headers_backs_off_exponentially_then_gives_up(monkeypatch):
+    calls = _seq(monkeypatch, [_Resp(429, {})] * 4)
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c)
+    with pytest.raises(sc.SellsyQuotaExhausted):
+        c.request("GET", "companies")
+    assert len(calls) == 4               # max_attempts
+    assert slept == [0.5, 1.0, 2.0]      # base 0.5, doubling, no jitter (rand=0)
+
+
+def test_jitter_adds_at_most_half_the_delay(monkeypatch):
+    _seq(monkeypatch, [_Resp(503, {}), _Resp(200, {})])
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c)
+    c._rand = lambda: 0.999
+    c.request("GET", "companies")
+    assert 0.5 < slept[0] < 0.75
+
+
+def test_total_wait_is_bounded_across_requests_of_one_client(monkeypatch):
+    _seq(monkeypatch, [_Resp(429, {}, {"Retry-After": "4"}), _Resp(200, {}),
+                       _Resp(429, {}, {"Retry-After": "4"})])
+    c = sc.SellsyClient(access_token="t", retry=sc.RetryPolicy(max_total_wait=6))
+    slept = _fast(c)
+    c.request("GET", "companies")
+    with pytest.raises(sc.SellsyQuotaExhausted):
+        c.request("GET", "companies")    # 4 s more would overrun the 6 s budget
+    assert slept == [4.0] and c.waited == 4.0
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT", "DELETE"])
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_5xx_on_idempotent_request_is_retried(monkeypatch, method, status):
+    calls = _seq(monkeypatch, [_Resp(status, {}), _Resp(200, {"ok": 1})])
+    c = sc.SellsyClient(access_token="t")
+    _fast(c)
+    assert c.request(method, "companies/1") == {"ok": 1}
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_5xx_on_creating_post_is_not_replayed(monkeypatch, status):
+    calls = _seq(monkeypatch, [_Resp(status, {})])
+    c = sc.SellsyClient(access_token="t")
+    slept = _fast(c)
+    with pytest.raises(UpstreamHTTPError) as e:
+        c.create_record("companies", {"name": "x"})
+    assert e.value.status_code == status and len(calls) == 1 and slept == []
+
+
+def test_5xx_on_search_post_is_retried_as_a_read(monkeypatch):
+    calls = _seq(monkeypatch, [_Resp(503, {}), _Resp(200, {"data": []})])
+    c = sc.SellsyClient(access_token="t")
+    _fast(c)
+    c.search_records("companies", {"name": "acme"})
+    assert [x["method"] for x in calls] == ["POST", "POST"]
+
+
+def test_500_is_not_retried(monkeypatch):
+    calls = _seq(monkeypatch, [_Resp(500, {})])
+    c = sc.SellsyClient(access_token="t")
+    _fast(c)
+    with pytest.raises(UpstreamHTTPError):
+        c.request("GET", "companies")
+    assert len(calls) == 1
+
+
+def test_5xx_retries_are_bounded(monkeypatch):
+    calls = _seq(monkeypatch, [_Resp(503, {})] * 10)
+    c = sc.SellsyClient(access_token="t")
+    _fast(c)
+    with pytest.raises(UpstreamHTTPError) as e:
+        c.request("GET", "companies")
+    assert e.value.status_code == 503 and len(calls) == 4
