@@ -357,10 +357,16 @@ class SellsyClient:
         return self.request("PUT", f"{self._resource(resource)}/{record_id}",
                             json=payload, params={"embed": embed})
 
-    def patch_record(self, resource: str, record_id: Any, payload: dict) -> dict:
-        """`PATCH /{resource}/{id}` — partial update (opportunities)."""
+    def patch_record(self, resource: str, record_id: Any, payload: dict, *,
+                     only: Optional[List[str]] = None) -> dict:
+        """`PATCH /{resource}/{id}` — partial update (opportunities).
+
+        Sellsy requires `only[]` = the fields being written; defaults to the
+        payload's keys.
+        """
         return self.request("PATCH", f"{self._resource(resource)}/{record_id}",
-                            json=payload)
+                            json=payload,
+                            params={"only": list(only or payload)})
 
     def delete_record(self, resource: str, record_id: Any) -> dict:
         """`DELETE /{resource}/{id}` — deletion."""
@@ -383,10 +389,15 @@ class SellsyClient:
             payload: Optional[dict] = None, method: str = "POST") -> dict:
         """`POST|PUT|PATCH /{resource}/{id}/{action}` — business verb.
 
-        Covers `validate` (invoice/credit note), `status` (quote), `convert`
-        (prospect → client), `step-rank` (opportunity), `payments`
-        (collection on a third party).
+        Covers `validate` (invoice/credit note), `status` (quote, PUT only),
+        `convert` (prospect → client, body `{"target": ...}`), `step-rank`
+        (opportunity, PATCH only), `payments` (collection on a third party).
+
+        A write always carries a JSON body (`{}` when no payload): Sellsy
+        refuses a write without one.
         """
+        if payload is None and method.upper() != "GET":
+            payload = {}
         return self.request(
             method,
             f"{self._resource(resource)}/{record_id}/{self._resource(action)}",

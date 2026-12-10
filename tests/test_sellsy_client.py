@@ -185,6 +185,7 @@ def test_crud_paths(capture):
 
     c.patch_record("opportunities", 7, {"status": "won"})
     assert capture["method"] == "PATCH" and capture["url"].endswith("/opportunities/7")
+    assert capture["kwargs"]["params"] == {"only[]": ["status"]}
 
 
 def test_sub_resources_and_actions(capture):
@@ -197,6 +198,9 @@ def test_sub_resources_and_actions(capture):
 
     c.act("estimates", 3, "status", payload={"status": "sent"}, method="PUT")
     assert capture["method"] == "PUT" and capture["url"].endswith("/estimates/3/status")
+
+    c.act("companies", 4, "convert")
+    assert capture["method"] == "POST" and capture["kwargs"]["json"] == {}
 
     c.set_custom_fields("companies", 42, [{"id": 12, "value": "x"}])
     assert capture["kwargs"]["json"] == {"custom_fields": [{"id": 12, "value": "x"}]}
