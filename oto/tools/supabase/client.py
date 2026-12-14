@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 import requests
 
 from ..common.credentials import require
+from ..common.errors import raise_for_upstream
 
 BASE = "https://api.supabase.com"
 # Explicit UA: the analytics endpoint returns a Cloudflare 403 (1010) on the
@@ -38,9 +39,10 @@ def _request(
 ) -> Any:
     resp = requests.request(
         method, f"{BASE}{path}", headers=_headers(token),
-        params=params, json=json_body, timeout=30,
+        params=params, json=json_body, timeout=30, allow_redirects=False,
     )
-    resp.raise_for_status()
+    # UpstreamHTTPError carries the body: a SQL error comes back with Postgres's message.
+    raise_for_upstream(resp, service="supabase")
     return resp.json() if resp.content else None
 
 
@@ -96,3 +98,33 @@ def query_logs(
     if isinstance(data, dict):
         return data.get("result", [])
     return data or []
+
+
+def run_query(
+    project_ref: str,
+    query: str,
+    parameters: Optional[List[Any]] = None,
+    read_only: bool = False,
+    token: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Run SQL on a project's Postgres (`POST /v1/projects/{ref}/database/query`).
+
+    WRITES unless `read_only=True`: the statement runs with the project's
+    privileged role, not under RLS. `parameters` bind to `$1`, `$2`… in `query`
+    (values never spliced into the SQL text).
+
+    Returns:
+        The rows the statement returns (empty list for a statement without
+        RETURNING / result set).
+    """
+    body: Dict[str, Any] = {"query": query}
+    if parameters is not None:
+        body["parameters"] = parameters
+    if read_only:
+        body["read_only"] = True
+    data = _request(
+        "POST", f"/v1/projects/{project_ref}/database/query",
+        json_body=body, token=token,
+    )
+    return data if isinstance(data, list) else ([] if data is None else [data])
