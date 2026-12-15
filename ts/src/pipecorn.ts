@@ -807,11 +807,675 @@ export const previewCompanies = defineFunction({
   },
 })
 
+export const advancedSearch = defineFunction({
+  name: "pipecorn.advanced_search",
+  connector: "pipecorn",
+  class: "write",
+  act: true,
+  description: "Search Pipecorn's people database by the full set of filters and return at once {message: {id, search_name, expected_profiles_count}, status_url}: read the people with get_search and message.id. At least one filter: keyword, persona_id (a persona's job titles; never with job_titles or excluded_job_titles), job_titles, excluded_job_titles, first_name, last_name, included_locations or excluded_locations (database location ids such as country:fr), included_industries or excluded_industries (LinkedIn industry ids), included_companies or excluded_companies (numeric LinkedIn ids of the current company), functions, seniority_levels, years_at_current_company or years_in_current_position (buckets 1 to 8), company_size. webhook_url receives the leads (Pipecorn requires it); get_search reads them without it. limit caps the people extracted (1 to 2500). No credit: a search draws on the plan's extraction limits. In French: recherche avancée de prospects pipecorn, par persona ou par filtres.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["webhook_url"],
+    "anyOf": [
+      {"required": ["keyword"]},
+      {"required": ["persona_id"]},
+      {"required": ["job_titles"]},
+      {"required": ["excluded_job_titles"]},
+      {"required": ["first_name"]},
+      {"required": ["last_name"]},
+      {"required": ["included_locations"]},
+      {"required": ["excluded_locations"]},
+      {"required": ["included_industries"]},
+      {"required": ["excluded_industries"]},
+      {"required": ["included_companies"]},
+      {"required": ["excluded_companies"]},
+      {"required": ["functions"]},
+      {"required": ["seniority_levels"]},
+      {"required": ["years_at_current_company"]},
+      {"required": ["years_in_current_position"]},
+      {"required": ["company_size"]}
+    ],
+    "not": {
+      "required": ["persona_id"],
+      "anyOf": [{"required": ["job_titles"]}, {"required": ["excluded_job_titles"]}]
+    },
+    "properties": {
+      "webhook_url": {"type": "string", "pattern": "^https?://\\S+$", "description": "Where Pipecorn POSTs the leads."},
+      "name": {"type": "string", "pattern": "^\\S(.*\\S)?$", "description": "The search's name."},
+      "keyword": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+      "persona_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"},
+      "job_titles": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"}
+      },
+      "excluded_job_titles": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"}
+      },
+      "first_name": {"type": "string", "pattern": "^\\S(.*\\S)?$", "personal": true},
+      "last_name": {"type": "string", "pattern": "^\\S(.*\\S)?$", "personal": true},
+      "included_locations": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Database location ids, such as country:fr."
+      },
+      "excluded_locations": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Database location ids, such as country:fr."
+      },
+      "included_industries": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"}
+      },
+      "excluded_industries": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"}
+      },
+      "included_companies": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\d+$"},
+        "description": "Numeric LinkedIn company ids."
+      },
+      "excluded_companies": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\d+$"},
+        "description": "Numeric LinkedIn company ids."
+      },
+      "functions": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "enum": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "11",
+            "12",
+            "13",
+            "14",
+            "15",
+            "16",
+            "17",
+            "18",
+            "19",
+            "20",
+            "21",
+            "22",
+            "23",
+            "24",
+            "25",
+            "26"
+          ]
+        }
+      },
+      "seniority_levels": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"enum": ["100", "110", "120", "130", "200", "210", "220", "300", "310", "320"]}
+      },
+      "years_at_current_company": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"enum": ["1", "2", "3", "4", "5", "6", "7", "8"]}
+      },
+      "years_in_current_position": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"enum": ["1", "2", "3", "4", "5", "6", "7", "8"]}
+      },
+      "company_size": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"enum": ["1-10", "11-50", "51-200", "201-500", "501-1000", "1001-5000", "5001-10000", "10001+"]}
+      },
+      "limit": {"type": "integer", "minimum": 1, "maximum": 2500}
+    }
+  },
+  examples: [
+    { title: "Vice presidents of sales in France, at most 50", input: {"webhook_url": "https://hooks.example.com/pipecorn", "job_titles": ["VP Sales"], "seniority_levels": ["300"], "included_locations": ["country:fr"], "limit": 50} },
+  ],
+  refusals: [
+    { code: "search_id_missing", when: "the response carries no search id", message: "Pipecorn answered without creating a search." },
+  ],
+  expect: [
+    { kind: "non_empty", refusal: "search_id_missing", path: "message.id" },
+  ],
+  request: {
+    method: "POST",
+    path: "/leads/advanced_search",
+    pathParams: [],
+    query: {},
+    body: {"webhook_url": "webhook_url", "name": "name", "keyword": "keyword", "persona_id": "persona_id", "job_titles": "job_titles", "excluded_job_titles": "excluded_job_titles", "first_name": "first_name", "last_name": "last_name", "included_locations": "included_locations", "excluded_locations": "excluded_locations", "included_industries": "included_industries", "excluded_industries": "excluded_industries", "included_companies": "included_companies", "excluded_companies": "excluded_companies", "functions": "functions", "seniority_levels": "seniority_levels", "years_at_current_company": "years_at_current_company", "years_in_current_position": "years_in_current_position", "company_size": "company_size", "limit": "limit"},
+    headers: {},
+    constants: {"body": {"live": false}},
+  },
+  async: { collect: "pipecorn.get_search", jobId: { from: "message.id", to: "search_id" } },
+})
+
+export const listSearches = defineFunction({
+  name: "pipecorn.list_searches",
+  connector: "pipecorn",
+  class: "read",
+  act: false,
+  description: "List the account's Pipecorn searches, newest first: searches [{id, name, leads_count, created_at}] and pagination {page, per_page, total_count, has_more, next_cursor}. Only the enriched ones unless enriched is false. per_page at most 500 (100 by default); pass pagination.next_cursor as cursor for the next page. Free. In French: mes recherches pipecorn.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "enriched": {"type": "boolean"},
+      "page": {"type": "integer", "minimum": 1},
+      "per_page": {"type": "integer", "minimum": 1, "maximum": 500},
+      "cursor": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_=-]+$",
+        "description": "pagination.next_cursor of the page before."
+      }
+    }
+  },
+  examples: [
+    { title: "Every search, enriched or not", input: {"enriched": false} },
+  ],
+  refusals: [],
+  request: {
+    method: "GET",
+    path: "/searches",
+    pathParams: [],
+    query: {"enriched": "enriched", "page": "page", "per_page": "per_page", "cursor": "cursor"},
+    body: {},
+    headers: {},
+  },
+})
+
+export const updateSearchLeadStatus = defineFunction({
+  name: "pipecorn.update_search_lead_status",
+  connector: "pipecorn",
+  class: "write",
+  act: true,
+  description: "Mark leads of a Pipecorn search qualified or disqualified, by the lead.id get_search returns (1 to 1000). reason says why they are disqualified (Pipecorn writes Manually disqualified otherwise) and replaces their current rejection reason; qualifying clears it. No credit. Answers {search_id, status, rejection_reasons, updated, unknown_lead_ids}. In French: qualifier ou disqualifier des prospects.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["search_id", "lead_ids", "status"],
+    "properties": {
+      "search_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"},
+      "lead_ids": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 1000,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"}
+      },
+      "status": {"enum": ["qualified", "disqualified"]},
+      "reason": {"type": "string", "pattern": "^\\S(.*\\S)?$"}
+    }
+  },
+  examples: [
+    { title: "Disqualify one lead", input: {"search_id": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", "lead_ids": ["0b9c7d2e-3f4a-4b5c-8d6e-7f8a9b0c1d2e"], "status": "disqualified", "reason": "Not in our ICP"} },
+  ],
+  refusals: [
+    { code: "search_not_found", when: 404, message: "No Pipecorn search with this id for this key." },
+  ],
+  request: {
+    method: "PATCH",
+    path: "/searches/{search_id}/leads/status",
+    pathParams: ["search_id"],
+    query: {},
+    body: {"lead_ids": "lead_ids", "status": "status", "reason": "reason"},
+    headers: {},
+  },
+})
+
+export const deleteSearch = defineFunction({
+  name: "pipecorn.delete_search",
+  connector: "pipecorn",
+  class: "sensitive",
+  act: true,
+  description: "Delete a Pipecorn search and its tasks, for good: its leads can no longer be read. No credit. In French: supprimer une recherche pipecorn.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["search_id"],
+    "properties": {"search_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"}}
+  },
+  examples: [
+    { title: "Delete a search", input: {"search_id": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"} },
+  ],
+  refusals: [
+    { code: "search_not_found", when: 404, message: "No Pipecorn search with this id for this key." },
+  ],
+  request: {
+    method: "DELETE",
+    path: "/searches/{search_id}",
+    pathParams: ["search_id"],
+    query: {},
+    body: {},
+    headers: {},
+  },
+  confirm: { summary: "Delete Pipecorn search {search_id} and its leads, for good." },
+})
+
+export const listLists = defineFunction({
+  name: "pipecorn.list_lists",
+  connector: "pipecorn",
+  class: "read",
+  act: false,
+  description: "List the account's Pipecorn company lists, newest first: lists [{id, name, linkedin_id, type, status, created_at, updated_at}] and pagination {page, per_page, total_count, has_more, next_cursor}. Read one with get_list. Free. In French: mes listes d'entreprises pipecorn.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "page": {"type": "integer", "minimum": 1},
+      "per_page": {"type": "integer", "minimum": 1, "maximum": 500},
+      "cursor": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_=-]+$",
+        "description": "pagination.next_cursor of the page before."
+      }
+    }
+  },
+  examples: [
+    { title: "The latest lists", input: {"per_page": 20} },
+  ],
+  refusals: [],
+  request: {
+    method: "GET",
+    path: "/lists",
+    pathParams: [],
+    query: {"page": "page", "per_page": "per_page", "cursor": "cursor"},
+    body: {},
+    headers: {},
+  },
+})
+
+export const createList = defineFunction({
+  name: "pipecorn.create_list",
+  connector: "pipecorn",
+  class: "write",
+  act: true,
+  description: "Create a Pipecorn company list from named companies [{name, domain, country_code, linkedin_url}] (a LinkedIn page is a sure match, a domain or a country helps), matched in Pipecorn's database in the background: answers the list {id, status NOT_STARTED…}; read it with get_list until FINISHED. webhook_url, optional, is notified when it is done. No credit: the plan's company import limits. In French: créer une liste d'entreprises pipecorn.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["name", "companies"],
+    "properties": {
+      "name": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+      "companies": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+            "domain": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+            "country_code": {"type": "string", "pattern": "^[A-Z]{2}$"},
+            "linkedin_url": {"type": "string", "pattern": "^\\S(.*\\S)?$"}
+          }
+        }
+      },
+      "webhook_url": {"type": "string", "pattern": "^https?://\\S+$"}
+    }
+  },
+  examples: [
+    { title: "A list of two companies", input: {"name": "Targets", "companies": [{"name": "Example", "domain": "example.com", "country_code": "FR"}, {"name": "Other", "linkedin_url": "https://www.linkedin.com/company/other"}]} },
+  ],
+  refusals: [],
+  request: {
+    method: "POST",
+    path: "/lists",
+    pathParams: [],
+    query: {},
+    body: {"name": "name", "companies": "companies", "webhook_url": "webhook_url"},
+    headers: {},
+    constants: {"body": {"live": false}},
+  },
+  async: { collect: "pipecorn.get_list", jobId: { from: "id", to: "list_id" } },
+})
+
+export const updateList = defineFunction({
+  name: "pipecorn.update_list",
+  connector: "pipecorn",
+  class: "write",
+  act: true,
+  description: "Append companies [{name, domain, country_code, linkedin_url}] to a Pipecorn company list (those already in it are not duplicated) and restart its import; answers the list. webhook_url replaces the list's when given. No credit. In French: ajouter des entreprises à une liste pipecorn.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["list_id", "companies"],
+    "properties": {
+      "list_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"},
+      "companies": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+            "domain": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+            "country_code": {"type": "string", "pattern": "^[A-Z]{2}$"},
+            "linkedin_url": {"type": "string", "pattern": "^\\S(.*\\S)?$"}
+          }
+        }
+      },
+      "webhook_url": {"type": "string", "pattern": "^https?://\\S+$"}
+    }
+  },
+  examples: [
+    { title: "Append one company", input: {"list_id": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", "companies": [{"name": "Example", "domain": "example.com"}]} },
+  ],
+  refusals: [
+    { code: "list_not_found", when: 404, message: "No Pipecorn list with this id for this key." },
+  ],
+  request: {
+    method: "PUT",
+    path: "/lists/{list_id}",
+    pathParams: ["list_id"],
+    query: {},
+    body: {"companies": "companies", "webhook_url": "webhook_url"},
+    headers: {},
+    constants: {"body": {"live": false}},
+  },
+})
+
+export const listPersonas = defineFunction({
+  name: "pipecorn.list_personas",
+  connector: "pipecorn",
+  class: "read",
+  act: false,
+  description: "List the account's Pipecorn personas, newest first: personas [{uuid, name, description, included_job_titles, excluded_job_titles, included_industries, excluded_industries, included_locations, excluded_locations, company_size, created_at, updated_at}]. A persona's uuid feeds advanced_search (persona_id). Free. In French: mes personas pipecorn, cibles.",
+  schema: {"type": "object", "additionalProperties": false, "properties": {}},
+  examples: [
+    { title: "Every persona", input: {} },
+  ],
+  refusals: [],
+  request: {
+    method: "GET",
+    path: "/personas",
+    pathParams: [],
+    query: {},
+    body: {},
+    headers: {},
+  },
+})
+
+export const getPersona = defineFunction({
+  name: "pipecorn.get_persona",
+  connector: "pipecorn",
+  class: "read",
+  act: false,
+  description: "Read one Pipecorn persona by its uuid: name, description, job titles included and excluded, industries, locations, company sizes. Free.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["persona_id"],
+    "properties": {"persona_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"}}
+  },
+  examples: [
+    { title: "One persona", input: {"persona_id": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"} },
+  ],
+  refusals: [
+    { code: "persona_not_found", when: 404, message: "No Pipecorn persona with this uuid for this key." },
+  ],
+  request: {
+    method: "GET",
+    path: "/personas/{persona_id}",
+    pathParams: ["persona_id"],
+    query: {},
+    body: {},
+    headers: {},
+  },
+})
+
+export const createPersona = defineFunction({
+  name: "pipecorn.create_persona",
+  connector: "pipecorn",
+  class: "write",
+  act: true,
+  description: "Create a Pipecorn persona: name and job_titles (one at least); excluded_job_titles, included_industries or excluded_industries (LinkedIn industry ids), included_locations or excluded_locations (location ids), company_size (bands), description. ai_expand_job_titles has Pipecorn add title variations, in job_title_languages. Answers the persona and its uuid. No credit. In French: créer un persona pipecorn.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["name", "job_titles"],
+    "properties": {
+      "name": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+      "description": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+      "job_titles": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"}
+      },
+      "excluded_job_titles": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "ai_expand_job_titles": {"type": "boolean"},
+      "job_title_languages": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"enum": ["fr", "en", "es", "de", "it", "pt", "nl"]}
+      },
+      "included_industries": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "excluded_industries": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "included_locations": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "excluded_locations": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "company_size": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {
+          "enum": [
+            "Self-employed",
+            "1-10",
+            "11-50",
+            "51-200",
+            "201-500",
+            "501-1000",
+            "1001-5000",
+            "5001-10000",
+            "10001+"
+          ]
+        }
+      }
+    }
+  },
+  examples: [
+    { title: "Engineering leaders in mid-size companies", input: {"name": "VP Engineering", "job_titles": ["VP of Engineering", "CTO"], "excluded_job_titles": ["Assistant"], "company_size": ["51-200", "201-500"]} },
+  ],
+  refusals: [],
+  request: {
+    method: "POST",
+    path: "/personas",
+    pathParams: [],
+    query: {},
+    body: {"name": "name", "description": "description", "job_titles": "job_titles", "excluded_job_titles": "excluded_job_titles", "ai_expand_job_titles": "ai_expand_job_titles", "job_title_languages": "job_title_languages", "included_industries": "included_industries", "excluded_industries": "excluded_industries", "included_locations": "included_locations", "excluded_locations": "excluded_locations", "company_size": "company_size"},
+    headers: {},
+  },
+})
+
+export const updatePersona = defineFunction({
+  name: "pipecorn.update_persona",
+  connector: "pipecorn",
+  class: "sensitive",
+  act: true,
+  description: "Update a Pipecorn persona: what is given REPLACES its current value (a list whole; [] empties an exclusion or a filter), what is omitted is kept; the persona keeps one job title at least. The same fields as create_persona. Answers the persona. No credit. In French: modifier un persona pipecorn.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["persona_id"],
+    "minProperties": 2,
+    "properties": {
+      "persona_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"},
+      "name": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+      "description": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+      "job_titles": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"}
+      },
+      "excluded_job_titles": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "ai_expand_job_titles": {"type": "boolean"},
+      "job_title_languages": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"enum": ["fr", "en", "es", "de", "it", "pt", "nl"]}
+      },
+      "included_industries": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "excluded_industries": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "included_locations": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "excluded_locations": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^\\S(.*\\S)?$"},
+        "description": "Replaces the current list; [] empties it."
+      },
+      "company_size": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {
+          "enum": [
+            "Self-employed",
+            "1-10",
+            "11-50",
+            "51-200",
+            "201-500",
+            "501-1000",
+            "1001-5000",
+            "5001-10000",
+            "10001+"
+          ]
+        }
+      }
+    }
+  },
+  examples: [
+    { title: "Narrow a persona to France", input: {"persona_id": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", "included_locations": ["country:fr"]} },
+  ],
+  refusals: [
+    { code: "persona_not_found", when: 404, message: "No Pipecorn persona with this uuid for this key." },
+  ],
+  request: {
+    method: "PUT",
+    path: "/personas/{persona_id}",
+    pathParams: ["persona_id"],
+    query: {},
+    body: {"name": "name", "description": "description", "job_titles": "job_titles", "excluded_job_titles": "excluded_job_titles", "ai_expand_job_titles": "ai_expand_job_titles", "job_title_languages": "job_title_languages", "included_industries": "included_industries", "excluded_industries": "excluded_industries", "included_locations": "included_locations", "excluded_locations": "excluded_locations", "company_size": "company_size"},
+    headers: {},
+  },
+  confirm: { summary: "Replace the given fields of Pipecorn persona {persona_id}; their current values are not kept." },
+})
+
+export const deletePersona = defineFunction({
+  name: "pipecorn.delete_persona",
+  connector: "pipecorn",
+  class: "sensitive",
+  act: true,
+  description: "Delete a Pipecorn persona, for good. No credit. In French: supprimer un persona pipecorn.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["persona_id"],
+    "properties": {"persona_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"}}
+  },
+  examples: [
+    { title: "Delete a persona", input: {"persona_id": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"} },
+  ],
+  refusals: [
+    { code: "persona_not_found", when: 404, message: "No Pipecorn persona with this uuid for this key." },
+  ],
+  request: {
+    method: "DELETE",
+    path: "/personas/{persona_id}",
+    pathParams: ["persona_id"],
+    query: {},
+    body: {},
+    headers: {},
+  },
+  confirm: { summary: "Delete Pipecorn persona {persona_id}, for good." },
+})
+
 export const connector = defineConnector({
   name: "pipecorn",
   label: "Pipecorn",
   namespace: "pipecorn",
-  version: "1.2.0",
+  version: "1.3.0",
   apiVersion: "v2",
   logoDomain: "pipecorn.com",
   logo: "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",
@@ -847,5 +1511,17 @@ export const connector = defineConnector({
     searchCompanies,
     getList,
     previewCompanies,
+    advancedSearch,
+    listSearches,
+    updateSearchLeadStatus,
+    deleteSearch,
+    listLists,
+    createList,
+    updateList,
+    listPersonas,
+    getPersona,
+    createPersona,
+    updatePersona,
+    deletePersona,
   ],
 })

@@ -72,7 +72,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `pastel` | Pastel | 1.0.0 | clé | non | 12 | 6 | 1 | 5 | oui | 12 | non | 0 |
 | `pennylane` | Pennylane | 2.4.1 | clé | non | 123 | 78 | 31 | 14 | oui | 123 | non | 0 |
 | `pennylane_firm` | Pennylane (firm) | 1.1.2 | clé | non | 8 | 6 | 1 | 1 | oui | 8 | non | 0 |
-| `pipecorn` | Pipecorn | 1.2.0 | clé | oui | 14 | 7 | 7 | 0 | oui, avec solde | 5 | non | 0 |
+| `pipecorn` | Pipecorn | 1.3.0 | clé | oui | 26 | 11 | 12 | 3 | oui, avec solde | 5 | non | 0 |
 | `qonto` | Qonto | 1.0.1 | clé | non | 20 | 20 | 0 | 0 | oui | 20 | non | 0 |
 | `salesforce` | Salesforce | 1.0.2 | connexion d'une personne (OAuth) | non | 6 | 5 | 0 | 1 | non | 6 | non | 0 |
 | `sellsy` | Sellsy | 1.0.2 | application du client (OAuth entre machines) | non | 2 | 2 | 0 | 0 | non | 2 | non | 0 |
@@ -87,7 +87,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `wttj_ats` | Welcome to the Jungle ATS | 1.0.1 | clé | non | 10 | 7 | 3 | 0 | non | 0 | non | 0 |
 | `yousign` | Yousign | 1.1.2 | clé | non | 13 | 5 | 7 | 1 | oui | 0 | non | 0 |
 | `zohoanalytics` | Zoho Analytics | 1.0.0 | application du client (OAuth entre machines) | non | 4 | 4 | 0 | 0 | oui | 0 | non | 0 |
-| **total : 70** |  |  |  |  | 1670 | 1058 | 374 | 238 |  | 1140 |  | 0 |
+| **total : 70** |  |  |  |  | 1682 | 1062 | 379 | 241 |  | 1140 |  | 0 |
 
 ## Par type
 
@@ -98,4 +98,4 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | compte de service (assertion signée) | 1 | 6 |
 | clé de l'hôte | 2 | 30 |
 | sans clé | 0 | 0 |
-| clé | 54 | 1533 |
+| clé | 54 | 1545 |
