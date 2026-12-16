@@ -8,12 +8,51 @@ composed into `UnipileClient`, which provides the transport (`_request`,
 
 from __future__ import annotations
 
-from typing import Any, Optional
+import re
+from typing import Any, Optional, Sequence
 from urllib.parse import quote
 
-from ..const import FEED_QUERY_ID
+from ..const import FEED_QUERY_ID, _slug_from_company_url
+from ..errors import UnipileError
 from ..feed import _unpack_cursor, parse_feed
 from ..open_addresses import without_open_addresses
+from ..post_refs import comment_image, native_post_id, reaction_type
+
+# `{{0}}`, `{{1}}`… in a post or comment text: the place of `mentions[i]`.
+_PLACEHOLDER = re.compile(r"\{\{\s*(\d+)\s*\}\}")
+# A member provider id, bare or inside a URN (`urn:li:fsd_profile:ACoA…`).
+_PROVIDER_ID = re.compile(r"(?:^|:)(ACo[A-Za-z0-9_-]+)$")
+_COMPANY_URL = re.compile(r"linkedin\.com/(?:company|showcase)/", re.IGNORECASE)
+
+
+def _bad_mention(msg: str) -> UnipileError:
+    return UnipileError(f"Unipile mention: {msg}", status_code=400)
+
+
+def render_mentions(text: str, refs: Sequence[str]) -> str:
+    """Replace each `{{i}}` of `text` by the mention token `refs[i]` (`@<id>`).
+
+    Every placeholder must point to an existing ref and every ref must be used
+    at least once: a mention that does not land in the text is refused, since
+    the text would otherwise publish without it."""
+    used: set[int] = set()
+
+    def _sub(m: re.Match) -> str:
+        i = int(m.group(1))
+        if i >= len(refs):
+            raise _bad_mention(
+                f"placeholder {{{{{i}}}}} has no entry in mentions "
+                f"({len(refs)} given, indexes start at 0)")
+        used.add(i)
+        return refs[i]
+
+    out = _PLACEHOLDER.sub(_sub, text)
+    unused = [i for i in range(len(refs)) if i not in used]
+    if unused:
+        raise _bad_mention(
+            "mentions " + ", ".join(str(i) for i in unused) + " are not placed in "
+            "the text: put {{i}} where each one goes")
+    return out
 
 
 class _ContentMixin:
@@ -83,20 +122,103 @@ class _ContentMixin:
             "GET", self._acct(f"{path}/{what}"), params=params,
         ))
 
-    def create_post(self, text: str) -> dict:
-        return self._request("POST", self._acct("/posts"), json={"text": text})
+    def _mention_ref(self, target: Any) -> str:
+        """The v2 mention token (`@<id>`) of one member or company page.
 
-    def comment_post(self, post_id: str, text: str) -> dict:
-        return self._request(
-            "POST", self._acct(f"/posts/{quote(post_id, safe='')}/comments"),
-            json={"text": text},
-        )
+        v2 has no `mentions` body field: a mention is `@` followed by the
+        member's id or public identifier, or the company's NUMERIC id, inside
+        `text`. The token is always built from an id that resolved, so a
+        mention that would publish as plain text is refused before posting:
+        - member: provider id (`ACoA…`, bare or in a URN) as is; public slug or
+          `linkedin.com/in/…` address → its provider id (1 call);
+        - company page: numeric id as is; `linkedin.com/company/…` address →
+          its numeric id (1 call). A bare company slug is not accepted."""
+        ident = str(target or "").strip()
+        if not ident:
+            raise _bad_mention("empty mention")
+        m = _PROVIDER_ID.search(ident)
+        if m:
+            return "@" + m.group(1)
+        if ident.isdigit():
+            return "@" + ident
+        if _COMPANY_URL.search(ident):
+            slug = _slug_from_company_url(ident.replace("/showcase/", "/company/"))
+            comp = self.get_company(slug or ident, resolve=False)
+            cid = str((comp or {}).get("id") or "")
+            if not cid.isdigit():
+                raise _bad_mention(f"no numeric id for the company page {ident!r}")
+            return "@" + cid
+        prof = self.get_profile(ident)
+        pid = str((prof or {}).get("provider_id") or (prof or {}).get("id") or "")
+        m = _PROVIDER_ID.search(pid)
+        if not m:
+            raise _bad_mention(
+                f"{ident!r} did not resolve to a member: give a profile address, "
+                "a public identifier or a provider id (ACoA…), or for a company "
+                "page its linkedin.com/company/ address or numeric id")
+        return "@" + m.group(1)
+
+    def _with_mentions(self, text: str, mentions: Optional[Sequence[Any]]) -> str:
+        if not mentions:
+            return text
+        if isinstance(mentions, (str, bytes)):
+            raise _bad_mention("mentions is a list")
+        return render_mentions(text, [self._mention_ref(t) for t in mentions])
+
+    def _post_ref(self, post_id: Any) -> str:
+        """The post id the v2 write endpoints take. A LinkedIn-native reference
+        (URN `urn:li:activity:<n>`, post address, bare activity number) is read
+        once (`GET /posts/activity:<n>`) for the `id` Unipile serves; any other
+        value is that id already and passes unchanged."""
+        native = native_post_id(post_id)
+        if native is None:
+            ref = str(post_id or "").strip()
+            if not ref:
+                raise UnipileError("Unipile post: empty post id", status_code=400)
+            return ref
+        post = self._request("GET", self._acct(f"/posts/{quote(native, safe='')}"))
+        ref = str((post or {}).get("id") or "")
+        if not ref:
+            raise UnipileError(f"Unipile post: no post id for {post_id!r}", status_code=404)
+        return ref
+
+    def create_post(self, text: str, mentions: Optional[Sequence[Any]] = None,
+                    quoted_post_id: Optional[str] = None) -> dict:
+        """Publish a post. `mentions`: members / company pages to tag, each
+        placed in `text` by `{{i}}` (see `_mention_ref`); resolved before
+        anything is sent. `quoted_post_id`: reshare that post — with `text`
+        empty, a plain repost; with text, a post quoting it."""
+        body: dict[str, Any] = {"text": self._with_mentions(text or "", mentions)}
+        if quoted_post_id:
+            body["quoted_post_id"] = self._post_ref(quoted_post_id)
+        elif not body["text"]:
+            raise UnipileError("Unipile post: empty text", status_code=400)
+        return self._request("POST", self._acct("/posts"), json=body)
+
+    def comment_post(self, post_id: str, text: str,
+                     mentions: Optional[Sequence[Any]] = None,
+                     comment_id: Optional[str] = None,
+                     image: Optional[bytes] = None) -> dict:
+        """Comment on a post — or reply to one of its comments (`comment_id` →
+        `POST /posts/{id}/comments/{comment_id}`). `mentions` as in
+        `create_post`; `image`: the bytes of ONE image (JPEG, PNG or GIF,
+        see `post_refs.comment_image`)."""
+        body: dict[str, Any] = {"text": self._with_mentions(text, mentions)}
+        if image is not None:
+            body["attachments"] = [comment_image(image)]
+        path = f"/posts/{quote(self._post_ref(post_id), safe='')}/comments"
+        if comment_id:
+            path += f"/{quote(str(comment_id), safe='')}"
+        return self._request("POST", self._acct(path), json=body)
 
     def react_post(self, post_id: str, value: str = "LIKE") -> dict:
-        """React to a post. v2: body `{reaction}`."""
+        """React to a post. v2: body `{reaction}`, a `linkedin_*` type
+        (`post_refs.LINKEDIN_REACTIONS`); LinkedIn's names (LIKE, PRAISE…)
+        are mapped to it."""
+        reaction = reaction_type(value)
         return self._request(
-            "POST", self._acct(f"/posts/{quote(post_id, safe='')}/reactions"),
-            json={"reaction": value},
+            "POST", self._acct(f"/posts/{quote(self._post_ref(post_id), safe='')}/reactions"),
+            json={"reaction": reaction},
         )
 
     # ---- feed (Voyager passthrough via proxyRequest v2) -----------------
