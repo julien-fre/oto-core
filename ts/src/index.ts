@@ -12,6 +12,7 @@ import * as claap from "./claap"
 import * as crisp from "./crisp"
 import * as dataforseo from "./dataforseo"
 import * as demodesk from "./demodesk"
+import * as discord from "./discord"
 import * as dropcontact from "./dropcontact"
 import * as elevenlabs from "./elevenlabs"
 import * as emailbison from "./emailbison"
@@ -84,6 +85,7 @@ export { claap }
 export { crisp }
 export { dataforseo }
 export { demodesk }
+export { discord }
 export { dropcontact }
 export { elevenlabs }
 export { emailbison }
@@ -159,6 +161,7 @@ export const connectors: readonly Connector[] = [
   crisp.connector,
   dataforseo.connector,
   demodesk.connector,
+  discord.connector,
   dropcontact.connector,
   elevenlabs.connector,
   emailbison.connector,
