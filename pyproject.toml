@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oto-core"
-version = "1.271.0"
+version = "1.275.0"
 description = "Oto connector library — API clients for AI agents. Credentials are always provided by the consumer."
 readme = "README.md"
 license = { text = "MIT" }
@@ -20,6 +20,10 @@ dependencies = [
     # Le profil Custom API (`oto.connectors.custom_api`) valide une définition d'org contre le schéma du format, à
     # l'exécution : JSON Schema 2020-12, que jsonschema lit depuis 4.18 (registre `referencing`).
     "jsonschema>=4.18",
+    # La garde des adresses (`oto.tools.common.url_guard`) borne les fils de résolution par domaine enregistrable : la
+    # liste des suffixes publics, embarquée dans le paquet et lue sans réseau, se rafraîchit à ses montées de version.
+    # Une nouvelle version s'adopte après quelques jours de publication, et seulement si sa provenance est vérifiée.
+    "publicsuffixlist==1.1.2.20261214",
 ]
 
 [project.optional-dependencies]

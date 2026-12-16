@@ -13,6 +13,8 @@ host package:
 - `json`: the JSON answer (4 MB at most), or its branch at `path`, written as JSON the way the host package writes it
   (`JSON.stringify` of what `JSON.parse` reads: compact, UTF-8, a number as a double, the keys that are array indices
   first), typed `application/json`, named by its template; an absent or empty branch refuses, never an empty file;
+- `text`: read as `json`, the branch a string written as is in UTF-8 (a lone surrogate as U+FFFD, as `TextEncoder`
+  does), typed and named like the others; a value that is not a string refuses (`file_unreadable`);
 
 then the name (header, field, template: the first with a declared extension; a template that ends with the
 `{file_name}` argument gives the name the agent copied, refused when its extension is not declared) and the type (that of
@@ -30,15 +32,15 @@ import json
 import re
 import time
 import unicodedata
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional
+from typing import Any, Iterator, Mapping, Optional
 from urllib.parse import unquote, urlsplit
 
 import requests
-from requests.adapters import HTTPAdapter
 from urllib3.exceptions import ReadTimeoutError
 
-from ..tools.common.url_guard import assert_public_https_url, pinned_session
+from ..tools.common.url_guard import PinRefused, assert_public_https_url, guards_its_connections, pinned_session
 from .cost import value_at
 from .declared import DECLARED
 
@@ -126,7 +128,7 @@ def file_output(connector: str, function: str, *, answer: requests.Response, arg
     source = file["from"]
     if source == "body":
         return _from_response(file, args, answer, None, deadline)
-    if source == "json":
+    if source in ("json", "text"):
         return _from_json(file, args, answer, deadline)
     data = _json_answer(answer, source, file["max_bytes"], deadline)
     if source == "url":
@@ -161,17 +163,26 @@ def _from_url(file: dict, args: Mapping[str, Any], data: Any, session: requests.
         guarded = False
     if not guarded:
         raise FileOutputError("file_download_refused", "the file address is not a public https address without credentials")
-    transport = session if account else _bare(session, address)
+    with nullcontext(session) if account else _bare(session, address) as transport:
+        return _download(file, args, data, transport, address, deadline)
+
+
+def _download(file: dict, args: Mapping[str, Any], data: Any, transport: requests.Session, address: str,
+              deadline: _Deadline) -> FileOut:
     timeout = deadline.remaining()
-    response, timed_out = None, False
+    response, timed_out, pin_refused = None, False, False
     try:
         response = transport.get(address, stream=True, allow_redirects=False, timeout=timeout)
     except requests.Timeout:
         timed_out = True
     except requests.RequestException:
         pass
+    except PinRefused:
+        pin_refused = True
     if timed_out:
         raise deadline.exceeded()
+    if pin_refused:
+        raise FileOutputError("file_download_refused", "the file address is not a public https address without credentials")
     if response is None:
         raise FileOutputError("file_download_refused", "the download of the file failed")
     if not 200 <= response.status_code < 300:
@@ -198,7 +209,8 @@ def _from_base64(file: dict, args: Mapping[str, Any], data: Any, source: str) ->
 
 
 def _from_json(file: dict, args: Mapping[str, Any], answer: requests.Response, deadline: _Deadline) -> FileOut:
-    """The JSON answer, or its branch at `path`, written again as JSON: an absent or empty branch is no file."""
+    """The JSON answer, or its branch at `path`, written again as JSON, or (`text`) the string it is, as is: an absent
+    or empty branch is no file, a branch that is not a string no text."""
     body = _read(answer, JSON_LIMIT, deadline, "file_too_large", "the JSON answer is over 4 MB")
     parsed, readable = None, True
     try:
@@ -207,16 +219,18 @@ def _from_json(file: dict, args: Mapping[str, Any], answer: requests.Response, d
         readable = False
     if not readable:
         raise FileOutputError("file_unreadable", "the answer is not JSON")
-    path = file.get("path")
+    path, text = file.get("path"), file["from"] == "text"
     value = parsed if path is None else value_at(parsed, path)
-    if value is None or value == "" or value == [] or value == {}:
-        raise FileOutputError("file_missing", "the third party answered without a file ("
-                              + ("the answer" if path is None else path) + " is empty)")
-    content = _js_json(value).encode("utf-8")
+    where = "the answer" if path is None else path
+    if value is None or value == "" or (not text and (value == [] or value == {})):
+        raise FileOutputError("file_missing", f"the third party answered without a file ({where} is empty)")
+    if text and not isinstance(value, str):
+        raise FileOutputError("file_unreadable", f"the third party sent a value that is not a text ({where})")
+    content = (_LONE_SURROGATE.sub("\ufffd", value) if text else _js_json(value)).encode("utf-8")
     if len(content) > file["max_bytes"]:
         raise FileOutputError("file_too_large", f"the file is over {file['max_bytes']} bytes")
-    name, extension = _name(file, args, None, None)
-    return FileOut(name=name, content=content, mime=JSON_TYPES[extension][0])
+    name, extension = _name(file, args, None, parsed if text else None)
+    return FileOut(name=name, content=content, mime=_types(file)[extension][0])
 
 
 # --- JSON as the host package writes it ----------------------------------------------------------------------------
@@ -357,15 +371,20 @@ def _decode(encoded: str, source: str) -> Optional[bytes]:
         return None
 
 
-def _bare(session: requests.Session, address: str) -> requests.Session:
-    """A session without the client's authentication, headers or cookies. On the transport the consumer mounted on the
-    client's session, if any (an adapter other than requests' default); else on the pinned transport
-    (`oto.tools.common.url_guard.pinned_session`). It reads nothing from the environment (proxies, `.netrc`)."""
-    adapter = session.get_adapter(address)
-    bare = pinned_session()
-    if type(adapter) is not HTTPAdapter:
-        bare.mount("https://", adapter)
-    return bare
+@contextmanager
+def _bare(session: requests.Session, address: str) -> Iterator[requests.Session]:
+    """A session without the client's authentication, headers or cookies, reading nothing from the environment
+    (proxies, `.netrc`). On the client's adapter when it declares that it guards its connections
+    (`guarded_transport`, the marker of `oto.tools.common.url_guard.PinnedAdapter`), never closed then: the adapter
+    belongs to the client. Else on a pinned session of its own (`pinned_session`), closed after the download."""
+    if guards_its_connections(session, address):
+        bare = requests.Session()
+        bare.trust_env = False
+        bare.mount("https://", session.get_adapter(address))
+        yield bare
+        return
+    with pinned_session() as bare:
+        yield bare
 
 
 def _same_origin(address: str, base_url: str) -> bool:

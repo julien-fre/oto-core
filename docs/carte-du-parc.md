@@ -25,7 +25,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `amplitude` | Amplitude | 1.2.1 | clé | non | 16 | 16 | 0 | 0 | non | 0 | non | 0 |
 | `apollo` | Apollo.io | 1.2.2 | clé | non | 33 | 17 | 12 | 4 | non | 33 | non | 0 |
 | `attio` | Attio | 1.3.1 | clé | non | 47 | 28 | 11 | 8 | oui | 47 | non | 0 |
-| `brevo` | Brevo | 2.0.1 | clé | non | 62 | 36 | 16 | 10 | oui | 62 | non | 0 |
+| `brevo` | Brevo | 2.1.0 | clé | non | 63 | 37 | 16 | 10 | oui | 63 | non | 0 |
 | `claap` | Claap | 1.0.2 | clé | non | 6 | 5 | 0 | 1 | non | 6 | non | 0 |
 | `crisp` | Crisp | 1.1.1 | clé | non | 28 | 20 | 5 | 3 | oui | 28 | non | 0 |
 | `dataforseo` | DataForSEO | 1.0.5 | clé | oui | 62 | 59 | 3 | 0 | oui, avec solde | 50 | non | 0 |
@@ -52,7 +52,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `instantly` | Instantly | 1.1.1 | clé | non | 36 | 21 | 6 | 9 | oui | 0 | non | 0 |
 | `jefacture` | jefacture.com | 1.0.1 | connexion d'une personne (OAuth) | non | 11 | 11 | 0 | 0 | non | 11 | non | 0 |
 | `klaviyo` | Klaviyo | 1.0.1 | clé | non | 25 | 19 | 2 | 4 | oui | 25 | non | 0 |
-| `lemlist` | lemlist | 1.7.3 | clé | non | 129 | 59 | 34 | 36 | oui | 129 | non | 0 |
+| `lemlist` | lemlist | 2.0.0 | clé | non | 129 | 59 | 34 | 36 | oui | 129 | non | 0 |
 | `linear` | Linear | 1.0.1 | clé | non | 27 | 12 | 9 | 6 | oui | 0 | non | 0 |
 | `linkedin_unipile` | LinkedIn (Unipile) | 1.5.0 | clé de l'hôte | oui | 29 | 25 | 1 | 3 | oui | 0 | non | 0 |
 | `mailpool` | Mailpool | 2.0.1 | clé | non | 22 | 16 | 6 | 0 | non | 22 | non | 0 |
@@ -80,22 +80,22 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `serper` | Serper | 1.1.1 | clé | oui | 12 | 12 | 0 | 0 | non | 12 | non | 0 |
 | `sirene` | INSEE Sirene | 1.0.1 | clé | oui | 3 | 3 | 0 | 0 | oui | 0 | non | 0 |
 | `sivan` | Sivan | 1.1.1 | clé | non | 7 | 7 | 0 | 0 | oui | 7 | non | 0 |
-| `slack` | Slack | 1.2.0 | clé | non | 23 | 9 | 7 | 7 | oui | 23 | non | 0 |
-| `slack_user` | Slack (personal token) | 1.2.0 | clé | non | 18 | 5 | 7 | 6 | non | 18 | non | 0 |
-| `threecx` | 3CX | 1.1.2 | application du client (OAuth entre machines) | non | 2 | 2 | 0 | 0 | non | 2 | non | 0 |
+| `slack` | Slack | 2.0.1 | clé ou connexion d'une personne (OAuth) | non | 24 | 10 | 6 | 8 | oui | 24 | non | 0 |
+| `slack_user` | Slack (personal token) | 2.0.1 | clé ou connexion d'une personne (OAuth) | non | 19 | 6 | 6 | 7 | oui | 19 | non | 0 |
+| `threecx` | 3CX | 2.0.0 | application du client (OAuth entre machines) | non | 2 | 2 | 0 | 0 | non | 2 | non | 0 |
 | `typeform` | Typeform | 1.2.1 | clé | non | 12 | 6 | 1 | 5 | non | 12 | non | 0 |
 | `wttj_ats` | Welcome to the Jungle ATS | 1.0.1 | clé | non | 10 | 7 | 3 | 0 | non | 0 | non | 0 |
 | `yousign` | Yousign | 1.1.2 | clé | non | 13 | 5 | 7 | 1 | oui | 0 | non | 0 |
-| `zohoanalytics` | Zoho Analytics | 1.0.0 | application du client (OAuth entre machines) | non | 4 | 4 | 0 | 0 | oui | 0 | non | 0 |
-| **total : 70** |  |  |  |  | 1682 | 1062 | 379 | 241 |  | 1140 |  | 0 |
+| `zohoanalytics` | Zoho Analytics | 1.0.1 | application du client (OAuth entre machines) | non | 4 | 4 | 0 | 0 | oui | 0 | non | 0 |
+| **total : 70** |  |  |  |  | 1685 | 1065 | 377 | 243 |  | 1143 |  | 0 |
 
 ## Par type
 
 | type | connecteurs | fonctions |
 | --- | ---: | ---: |
-| connexion d'une personne (OAuth) | 11 | 198 |
+| connexion d'une personne (OAuth) | 13 | 241 |
 | application du client (OAuth entre machines) | 4 | 14 |
 | compte de service (assertion signée) | 1 | 6 |
 | clé de l'hôte | 2 | 30 |
 | sans clé | 0 | 0 |
-| clé | 54 | 1545 |
+| clé | 54 | 1548 |

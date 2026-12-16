@@ -10,6 +10,7 @@ import time
 import base64
 from urllib.parse import quote, urlencode
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -19,7 +20,7 @@ import requests
 
 from ..common.credentials import require
 from ..common import UpstreamHTTPError, raise_for_upstream
-from ..common.url_guard import assert_public_https_url, pinned_session, refuse_redirect
+from ..common.url_guard import assert_public_https_url, pinned_session, refuse_redirect, require_guarded
 from . import activity_views, database_views
 
 _HTTP_TIMEOUT = (10, 60)  # (connect, read) — never wait indefinitely
@@ -1613,6 +1614,7 @@ class LemlistClient:
         `transcriptUrl` (JSON, read by `get_call_transcript`). A 404 is an
         unknown call; a 402, a plan without the calls API.
         """
+        call_id = quote(str(call_id), safe="")  # one path segment, whatever the id holds
         return self._request("GET", f"calls/{call_id}")
 
     def list_call_statuses(self) -> Any:
@@ -1624,44 +1626,56 @@ class LemlistClient:
         return self._request("GET", "call-statuses")
 
     def get_call_transcript(
-        self, transcript_url: str, *, session: Optional[requests.Session] = None,
+        self, call_id: str, *, session: Optional[requests.Session] = None,
     ) -> Any:
-        """Download the transcript a call's `transcriptUrl` points to, JSON
-        `{text, utterances}`.
+        """Download the transcript of a call, JSON `{text, utterances}`.
+
+        The call is read back first (`get_call`) and its transcript fetched
+        from the `transcriptUrl` of lemlist's answer: the link never comes
+        from the caller. A call without one (`hasTranscript` false) raises
+        `UpstreamHTTPError` 404.
 
         The link is signed by lemlist and valid 24 hours. It is not a route of
         the API: it is fetched as given, WITHOUT the API key, which must not
         leave for another host. Its host comes from lemlist's answer, not from
-        this client, so a consumer can pass the `session` to fetch it through
-        (for instance one whose transport checks each destination); absent,
-        the pinned transport of the common guard (`pinned_session`) is used. The link goes through the common URL
-        guard (`oto.tools.common.url_guard`) before the request: https, no
-        credentials, a host that resolves to public addresses only, else
-        `ValueError`; a redirect is not followed and raises
-        `UpstreamHTTPError`. lemlist's reference does not name the storage
-        host of these links (its examples use `storage.example.com`), so the
-        host is not pinned. A file over `CALL_TRANSCRIPT_MAX_BYTES`, or one
-        that is not JSON, raises `ValueError`. An expired link answers an HTTP error, raised as
-        `UpstreamHTTPError` with the link cut to its path (the signature never
-        reaches a message).
+        this client, so a consumer can pass the `session` to fetch it through,
+        used only when its transport guards its connections (the marker
+        `guarded_transport`, `require_guarded`, else `ValueError`); absent,
+        the pinned transport of the common guard (`pinned_session`) is used.
+        The link goes through the common URL guard (`oto.tools.common.url_guard`)
+        before the request: https, no credentials, a host that resolves to
+        public addresses only, else `ValueError`; a redirect is not followed
+        and raises `UpstreamHTTPError`. lemlist's reference does not name the
+        storage host of these links (its examples use `storage.example.com`),
+        so the host is not pinned. A file over `CALL_TRANSCRIPT_MAX_BYTES`, or
+        one that is not JSON, raises `ValueError`. An expired link answers an
+        HTTP error, raised as `UpstreamHTTPError` with the link cut to its
+        path (the signature never reaches a message).
         """
+        call = self.get_call(call_id)
+        data = call.get("data") if isinstance(call, dict) and isinstance(call.get("data"), dict) else call
+        transcript_url = data.get("transcriptUrl") if isinstance(data, dict) else None
+        if not transcript_url:
+            raise UpstreamHTTPError(404, {"error": "this call has no transcript"}, service="lemlist")
         if not isinstance(transcript_url, str) or not transcript_url.lower().startswith("https://"):
             raise ValueError("a call transcript is read from its https transcriptUrl only")
         assert_public_https_url(transcript_url)
-        http = session if session is not None else pinned_session()
-        response = http.get(transcript_url, timeout=_HTTP_TIMEOUT, stream=True, allow_redirects=False)
-        try:
-            refuse_redirect(response, service="lemlist")
-            raise_for_upstream(response, service="lemlist")
-            chunks, size = [], 0
-            for chunk in response.iter_content(chunk_size=65536):
-                size += len(chunk)
-                if size > self.CALL_TRANSCRIPT_MAX_BYTES:
-                    raise ValueError(
-                        f"the call transcript is over {self.CALL_TRANSCRIPT_MAX_BYTES} bytes, not read")
-                chunks.append(chunk)
-        finally:
-            response.close()
+        if session is not None:
+            require_guarded(session, transcript_url)
+        with pinned_session() if session is None else nullcontext(session) as http:
+            response = http.get(transcript_url, timeout=_HTTP_TIMEOUT, stream=True, allow_redirects=False)
+            try:
+                refuse_redirect(response, service="lemlist")
+                raise_for_upstream(response, service="lemlist")
+                chunks, size = [], 0
+                for chunk in response.iter_content(chunk_size=65536):
+                    size += len(chunk)
+                    if size > self.CALL_TRANSCRIPT_MAX_BYTES:
+                        raise ValueError(
+                            f"the call transcript is over {self.CALL_TRANSCRIPT_MAX_BYTES} bytes, not read")
+                    chunks.append(chunk)
+            finally:
+                response.close()
         try:
             return json.loads(b"".join(chunks).decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as e:

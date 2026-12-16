@@ -71,8 +71,13 @@ def _functions() -> dict[str, dict]:
 CONFIGURATION = {"schema", "read", "create", "update", "delete", "invoke"}
 
 
+# The life of the client, not a call of the API.
+LIFECYCLE = {"close"}
+
+
 def _public_methods() -> set[str]:
-    return {n for n, _ in inspect.getmembers(ThreeCXClient, inspect.isfunction) if not n.startswith("_")} - CONFIGURATION
+    return ({n for n, _ in inspect.getmembers(ThreeCXClient, inspect.isfunction) if not n.startswith("_")}
+            - CONFIGURATION - LIFECYCLE)
 
 
 class _Answer:
@@ -130,9 +135,9 @@ def _described(function: dict, arguments: dict, write_instant=lambda value: valu
     return base + path, query
 
 
-def test_the_description_is_version_1_1_2_and_passes_the_fabrique():
+def test_the_description_is_version_1_1_3_and_passes_the_fabrique():
     description = _description()
-    assert description["connector"]["version"] == "1.1.2"
+    assert description["connector"]["version"] == "2.0.0"
     check(description, THREECX)
 
 
