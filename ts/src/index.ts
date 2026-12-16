@@ -54,6 +54,7 @@ import * as pappers from "./pappers"
 import * as pastel from "./pastel"
 import * as pennylane from "./pennylane"
 import * as pennylaneFirm from "./pennylane_firm"
+import * as pharow from "./pharow"
 import * as pipecorn from "./pipecorn"
 import * as qonto from "./qonto"
 import * as salesforce from "./salesforce"
@@ -126,6 +127,7 @@ export { pappers }
 export { pastel }
 export { pennylane }
 export { pennylaneFirm }
+export { pharow }
 export { pipecorn }
 export { qonto }
 export { salesforce }
@@ -201,6 +203,7 @@ export const connectors: readonly Connector[] = [
   pastel.connector,
   pennylane.connector,
   pennylaneFirm.connector,
+  pharow.connector,
   pipecorn.connector,
   qonto.connector,
   salesforce.connector,
