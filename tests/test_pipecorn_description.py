@@ -226,8 +226,8 @@ def test_one_function_per_client_method_under_its_name_but_two_named():
 
 
 def test_the_connector_says_what_the_client_does():
-    """Hôte principal ; clé dans X-API-KEY ; le délai de lecture du client (60 s) ; les trois modes d'oto 1 ; aucune
-    redirection suivie."""
+    """Hôte principal ; clé dans X-API-KEY ; le délai de lecture du client (60 s) ; la clé du client seulement
+    (des fonctions agissent sur le compte qui porte la clé) ; aucune redirection suivie."""
     connector = _description()["connector"]
     assert connector["base_url"] == PipecornClient.BASE_URL != PipecornClient.SYNC_URL
     assert connector["auth"] == {"kind": "api_key", "in": "header", "name": "X-API-KEY", "key": "api_key"}
@@ -236,7 +236,7 @@ def test_the_connector_says_what_the_client_does():
     assert sent["session_headers"]["X-API-KEY"] == "k"
     assert sent["timeout"] == pipecorn_client.HTTP_TIMEOUT and connector["timeout_s"] == pipecorn_client.HTTP_TIMEOUT[1]
     assert sent["allow_redirects"] is False
-    assert connector["modes"] == ["platform", "byo_user", "byo_org"]
+    assert connector["modes"] == ["byo_user", "byo_org"]
 
 
 def test_each_function_takes_the_arguments_its_client_method_names():

@@ -98,8 +98,8 @@ connector:
   auth: { kind: api_key, in: header, name: X-API-KEY, key: api_key }
   credential:
     - { name: api_key, label: API key, secret: true }
-  # As oto 1: the user's or organization's own key, or a platform key on explicit grant.
-  modes: [platform, byo_user, byo_org]
+  # The user's or organization's own key only: several functions act on the account that holds the key.
+  modes: [byo_user, byo_org]
   # The client's read timeout (HTTP_TIMEOUT, 60 s).
   timeout_s: 60
   probe: { function: get_credits, balance: { path: credits.enrichment, min: 1, unit: credits } }

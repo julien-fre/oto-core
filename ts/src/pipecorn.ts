@@ -1482,7 +1482,7 @@ export const connector = defineConnector({
   baseUrl: "https://app.pipecorn.com/api/v2",
   auth: {"kind": "api_key", "in": "header", "name": "X-API-KEY", "key": "api_key"},
   credential: [{"name": "api_key", "label": "API key", "secret": true, "holder": "account"}],
-  modes: ["platform", "byo_user", "byo_org"],
+  modes: ["byo_user", "byo_org"],
   timeoutMs: 60000,
   errors: [
     { status: [200, 402], code: "credits_insufficient", message: "Pipecorn: the account has not enough credits left for this lookup. Top up in Pipecorn.", retryable: false, body: {"path": "code", "equals": ["insufficient_credits"]}, marksAccount: "quota_exhausted" },
