@@ -13,7 +13,7 @@ import pytest
 from oto.tools.unipile.client import UnipileClient, UnipileError
 from oto.tools.unipile._api.content import render_mentions
 
-POST = "urn:li:activity:7251234567890123456"
+POST = "WyJhY3Rpdml0eTo3MjUxMjM0NTY3ODkwMTIzNDU2Il0="  # an id Unipile serves
 ACOA = "ACoAAB1234567890abcdefGHIJ"
 
 
@@ -69,7 +69,7 @@ def test_commentaire_mentionne():
     c = _client(profile={"provider_id": ACOA})
     c.comment_post(POST, "Bien vu {{0}}", mentions=["jdupont"])
     meth, url, body = _sent(c)
-    assert url == "https://api.test/v2/acc/posts/urn%3Ali%3Aactivity%3A7251234567890123456/comments"
+    assert url == f"https://api.test/v2/acc/posts/{POST.replace('=', '%3D')}/comments"
     assert body == {"text": f"Bien vu @{ACOA}"}
 
 
@@ -78,8 +78,7 @@ def test_reponse_a_un_commentaire():
     c.comment_post(POST, "Merci {{0}}", mentions=[ACOA], comment_id="7300000000000000000")
     meth, url, body = _sent(c)
     assert meth == "POST"
-    assert url.endswith("/posts/urn%3Ali%3Aactivity%3A7251234567890123456"
-                        "/comments/7300000000000000000")
+    assert url.endswith(f"/posts/{POST.replace('=', '%3D')}/comments/7300000000000000000")
     assert body == {"text": f"Merci @{ACOA}"}
 
 

@@ -16,6 +16,7 @@ from ..const import FEED_QUERY_ID, _slug_from_company_url
 from ..errors import UnipileError
 from ..feed import _unpack_cursor, parse_feed
 from ..open_addresses import without_open_addresses
+from ..post_refs import comment_image, native_post_id, reaction_type
 
 # `{{0}}`, `{{1}}`… in a post or comment text: the place of `mentions[i]`.
 _PLACEHOLDER = re.compile(r"\{\{\s*(\d+)\s*\}\}")
@@ -164,30 +165,60 @@ class _ContentMixin:
             raise _bad_mention("mentions is a list")
         return render_mentions(text, [self._mention_ref(t) for t in mentions])
 
-    def create_post(self, text: str, mentions: Optional[Sequence[Any]] = None) -> dict:
+    def _post_ref(self, post_id: Any) -> str:
+        """The post id the v2 write endpoints take. A LinkedIn-native reference
+        (URN `urn:li:activity:<n>`, post address, bare activity number) is read
+        once (`GET /posts/activity:<n>`) for the `id` Unipile serves; any other
+        value is that id already and passes unchanged."""
+        native = native_post_id(post_id)
+        if native is None:
+            ref = str(post_id or "").strip()
+            if not ref:
+                raise UnipileError("Unipile post: empty post id", status_code=400)
+            return ref
+        post = self._request("GET", self._acct(f"/posts/{quote(native, safe='')}"))
+        ref = str((post or {}).get("id") or "")
+        if not ref:
+            raise UnipileError(f"Unipile post: no post id for {post_id!r}", status_code=404)
+        return ref
+
+    def create_post(self, text: str, mentions: Optional[Sequence[Any]] = None,
+                    quoted_post_id: Optional[str] = None) -> dict:
         """Publish a post. `mentions`: members / company pages to tag, each
         placed in `text` by `{{i}}` (see `_mention_ref`); resolved before
-        anything is sent."""
-        body = {"text": self._with_mentions(text, mentions)}
+        anything is sent. `quoted_post_id`: reshare that post — with `text`
+        empty, a plain repost; with text, a post quoting it."""
+        body: dict[str, Any] = {"text": self._with_mentions(text or "", mentions)}
+        if quoted_post_id:
+            body["quoted_post_id"] = self._post_ref(quoted_post_id)
+        elif not body["text"]:
+            raise UnipileError("Unipile post: empty text", status_code=400)
         return self._request("POST", self._acct("/posts"), json=body)
 
     def comment_post(self, post_id: str, text: str,
                      mentions: Optional[Sequence[Any]] = None,
-                     comment_id: Optional[str] = None) -> dict:
+                     comment_id: Optional[str] = None,
+                     image: Optional[bytes] = None) -> dict:
         """Comment on a post — or reply to one of its comments (`comment_id` →
         `POST /posts/{id}/comments/{comment_id}`). `mentions` as in
-        `create_post`."""
-        body = {"text": self._with_mentions(text, mentions)}
-        path = f"/posts/{quote(post_id, safe='')}/comments"
+        `create_post`; `image`: the bytes of ONE image (JPEG, PNG or GIF,
+        see `post_refs.comment_image`)."""
+        body: dict[str, Any] = {"text": self._with_mentions(text, mentions)}
+        if image is not None:
+            body["attachments"] = [comment_image(image)]
+        path = f"/posts/{quote(self._post_ref(post_id), safe='')}/comments"
         if comment_id:
             path += f"/{quote(str(comment_id), safe='')}"
         return self._request("POST", self._acct(path), json=body)
 
     def react_post(self, post_id: str, value: str = "LIKE") -> dict:
-        """React to a post. v2: body `{reaction}`."""
+        """React to a post. v2: body `{reaction}`, a `linkedin_*` type
+        (`post_refs.LINKEDIN_REACTIONS`); LinkedIn's names (LIKE, PRAISE…)
+        are mapped to it."""
+        reaction = reaction_type(value)
         return self._request(
-            "POST", self._acct(f"/posts/{quote(post_id, safe='')}/reactions"),
-            json={"reaction": value},
+            "POST", self._acct(f"/posts/{quote(self._post_ref(post_id), safe='')}/reactions"),
+            json={"reaction": reaction},
         )
 
     # ---- feed (Voyager passthrough via proxyRequest v2) -----------------
