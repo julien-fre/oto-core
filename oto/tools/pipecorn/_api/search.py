@@ -15,6 +15,13 @@ client always sends `live: false`, and exposes no way to change it.
   `phone`): serve it through `without_contacts`.
 - **`preview_people`** (`POST /leads/advanced_search/preview`) counts the people matching filters and
   returns up to 25 of them, without creating a search. Free: no credit, no plan limit.
+- **`advanced_search`** (`POST /leads/advanced_search`) creates a search by the full set of database filters
+  (titles or a persona, names, locations, industries, current companies, functions, seniorities, tenure,
+  company sizes, keyword) and answers `201` at once with its id (`message.id`): read it with `get_search`,
+  like a search at one company. Pipecorn REQUIRES a `webhook_url` and POSTs the leads there; the same leads
+  are read back with `get_search`. No credit: it draws on the plan's extraction limits. The filters that
+  exist only on LinkedIn (relationships, signals, past titles, experience, company type, headquarters)
+  are refused by Pipecorn with `live: false`: the client does not take them.
 """
 from __future__ import annotations
 
@@ -28,6 +35,11 @@ FUNCTIONS = tuple(str(n) for n in range(1, 27))
 SEARCH_LIMIT_MAX = 2500
 #: The most leads one read of a search returns (`per_page`).
 SEARCH_PAGE_MAX = 500
+#: Pipecorn's tenure buckets (`years_at_current_company`, `years_in_current_position`).
+TENURE_BUCKETS = tuple(str(n) for n in range(1, 9))
+#: The company size bands of a people search.
+PEOPLE_COMPANY_SIZES = ("1-10", "11-50", "51-200", "201-500", "501-1000", "1001-5000", "5001-10000", "10001+")
+_WEBHOOK = re.compile(r"^https?://\S+$")
 
 # A search id lands in the path: a UUID, so that no value can reshape the URL.
 _SEARCH_ID = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -64,6 +76,13 @@ def _people_filters(job_titles, excluded_job_titles, seniority_levels, functions
     if functions is not None:
         body["functions"] = _codes("functions", functions, FUNCTIONS)
     return body
+
+
+def _linkedin_ids(name: str, values: Any) -> List[str]:
+    ids = _texts(name, [str(c) for c in values] if isinstance(values, (list, tuple)) else values)
+    if not all(_LINKEDIN_ID.match(i) for i in ids):
+        raise ValueError(f"`{name}` must list numeric LinkedIn company ids; got {values!r}.")
+    return ids
 
 
 class SearchMixin:
@@ -171,3 +190,77 @@ class SearchMixin:
             raise ValueError("A preview needs at least one filter or a `keyword`.")
         body["live"] = False
         return self._call("POST", f"{self.BASE_URL}/leads/advanced_search/preview", json=body)
+
+    def advanced_search(self, *, webhook_url: str, name: Optional[str] = None,
+                        keyword: Optional[str] = None, persona_id: Optional[str] = None,
+                        job_titles: Optional[List[str]] = None,
+                        excluded_job_titles: Optional[List[str]] = None,
+                        first_name: Optional[str] = None, last_name: Optional[str] = None,
+                        included_locations: Optional[List[str]] = None,
+                        excluded_locations: Optional[List[str]] = None,
+                        included_industries: Optional[List[str]] = None,
+                        excluded_industries: Optional[List[str]] = None,
+                        included_companies: Optional[List[str]] = None,
+                        excluded_companies: Optional[List[str]] = None,
+                        functions: Optional[List[str]] = None,
+                        seniority_levels: Optional[List[str]] = None,
+                        years_at_current_company: Optional[List[str]] = None,
+                        years_in_current_position: Optional[List[str]] = None,
+                        company_size: Optional[List[str]] = None,
+                        limit: Optional[int] = None) -> Dict[str, Any]:
+        """`POST /leads/advanced_search` — a people search in Pipecorn's people database by the full set
+        of filters; answers at once {message: {id, search_name, expected_profiles_count}, status_url}: read
+        its leads with `get_search` and `message.id`. `webhook_url` is where Pipecorn POSTs the leads (it
+        requires one); the read needs none. Filters, one at least: `keyword`, `persona_id` (a persona's
+        titles, never with `job_titles` / `excluded_job_titles`), `job_titles`, `excluded_job_titles`,
+        `first_name`, `last_name`, `included_locations` / `excluded_locations` (database location ids
+        such as `country:fr`), `included_industries` / `excluded_industries` (LinkedIn industry ids),
+        `included_companies` / `excluded_companies` (numeric LinkedIn ids of the current company),
+        `functions`, `seniority_levels`, `years_at_current_company`, `years_in_current_position` (buckets
+        1 to 8), `company_size` (bands). `limit`: at most this many people (1 to 2500; Pipecorn's default
+        is the estimated size, up to 2500). No credit: the plan's extraction limits."""
+        if not isinstance(webhook_url, str) or not _WEBHOOK.match(webhook_url.strip()):
+            raise ValueError(f"`webhook_url` must be an http(s) address; got {webhook_url!r}.")
+        body: Dict[str, Any] = {"webhook_url": webhook_url.strip()}
+        if name is not None:
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("`name` must be a non-empty text.")
+            body["name"] = name.strip()
+        filters: Dict[str, Any] = _people_filters(job_titles, excluded_job_titles, seniority_levels,
+                                                  functions, included_locations, excluded_locations)
+        for key, value in (("keyword", keyword), ("first_name", first_name), ("last_name", last_name)):
+            if value is not None:
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"`{key}` must be a non-empty text.")
+                filters[key] = value.strip()
+        if persona_id is not None:
+            if job_titles is not None or excluded_job_titles is not None:
+                raise ValueError("`persona_id` brings its own job titles: give it without `job_titles` "
+                                 "and `excluded_job_titles`.")
+            ident = persona_id.strip() if isinstance(persona_id, str) else ""
+            if not _SEARCH_ID.match(ident):
+                raise ValueError(f"`persona_id` must be a persona's uuid; got {persona_id!r}.")
+            filters["persona_id"] = ident
+        for key, value in (("included_industries", included_industries),
+                           ("excluded_industries", excluded_industries)):
+            if value is not None:
+                filters[key] = _texts(key, value)
+        for key, value in (("included_companies", included_companies),
+                           ("excluded_companies", excluded_companies)):
+            if value is not None:
+                filters[key] = _linkedin_ids(key, value)
+        for key, value in (("years_at_current_company", years_at_current_company),
+                           ("years_in_current_position", years_in_current_position)):
+            if value is not None:
+                filters[key] = _codes(key, value, TENURE_BUCKETS)
+        if company_size is not None:
+            filters["company_size"] = _codes("company_size", company_size, PEOPLE_COMPANY_SIZES)
+        if not filters:
+            raise ValueError("An advanced search needs at least one filter or a `keyword`.")
+        body.update(filters)
+        if limit is not None:
+            if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= SEARCH_LIMIT_MAX:
+                raise ValueError(f"`limit` must be an integer from 1 to {SEARCH_LIMIT_MAX}; got {limit!r}.")
+            body["limit"] = limit
+        body["live"] = False
+        return self._call("POST", f"{self.BASE_URL}/leads/advanced_search", json=body)

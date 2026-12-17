@@ -43,6 +43,12 @@ What the caller needs to know, and cannot guess:
 - **Company searches** (main host, `_api/companies.py`): an import of the companies
   matching filters (read back with `get_list`; Pipecorn also requires a `webhook_url`)
   and a preview, on its companies DATABASE. No credit: the company import limits.
+- **The account's searches, lists and personas** (main host, `_api/searches.py`,
+  `_api/lists.py`, `_api/personas.py`): their indexes (free), the status of a search's
+  leads, deleting a search, creating a company list or appending to one (database
+  only, `live: false`), creating, updating and deleting a persona. No credit.
+  `advanced_search` (`_api/search.py`) creates a people search by the full set of
+  database filters (or a persona), read back with `get_search`.
 - **An unreadable answer** (a 2xx whose body is not JSON) raises `PipecornUnreadable`,
   never a `ValueError` that would read as a refused input or key.
 - **Credit errors.** 402 `insufficient_credits` (balance too low, nothing spent), 403
@@ -62,7 +68,10 @@ from ..common import raise_for_upstream
 from ..common.credentials import require
 from ..http.client import refuse_redirect
 from ._api.companies import CompaniesMixin
+from ._api.lists import ListsMixin
+from ._api.personas import PersonasMixin
 from ._api.search import SearchMixin
+from ._api.searches import SearchesMixin
 
 BASE_URL = "https://app.pipecorn.com/api/v2"
 SYNC_URL = "https://api.pipecorn.com/v2"
@@ -144,10 +153,11 @@ def without_contacts(answer: Any) -> Any:
     return answer
 
 
-class PipecornClient(SearchMixin, CompaniesMixin):
+class PipecornClient(SearchMixin, CompaniesMixin, SearchesMixin, ListsMixin, PersonasMixin):
     """Pipecorn API v2: waterfall enrichment (synchronous, or submitted then polled),
     profiles, accounts, technologies and job postings, people and company searches in its
-    database (`_api/search.py`, `_api/companies.py`), and the account's balance."""
+    database (`_api/search.py`, `_api/companies.py`), the account's searches, company lists and
+    personas (`_api/searches.py`, `_api/lists.py`, `_api/personas.py`), and the account's balance."""
 
     BASE_URL = BASE_URL
     SYNC_URL = SYNC_URL

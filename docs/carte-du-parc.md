@@ -30,6 +30,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `crisp` | Crisp | 1.1.1 | clé | non | 28 | 20 | 5 | 3 | oui | 28 | non | 0 |
 | `dataforseo` | DataForSEO | 1.0.5 | clé | oui | 62 | 59 | 3 | 0 | oui, avec solde | 50 | non | 0 |
 | `demodesk` | Demodesk | 1.0.2 | clé | non | 9 | 9 | 0 | 0 | oui | 0 | non | 0 |
+| `discord` | Discord | 1.0.0 | clé | non | 4 | 3 | 0 | 1 | oui | 4 | non | 0 |
 | `dropcontact` | Dropcontact | 1.0.1 | clé | oui | 3 | 2 | 1 | 0 | oui, avec solde | 1 | non | 0 |
 | `elevenlabs` | ElevenLabs | 1.0.2 | clé | non | 4 | 4 | 0 | 0 | oui | 4 | non | 0 |
 | `emailbison` | EmailBison | 1.0.3 | clé | non | 42 | 23 | 11 | 8 | oui | 0 | non | 0 |
@@ -54,7 +55,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `klaviyo` | Klaviyo | 1.0.1 | clé | non | 25 | 19 | 2 | 4 | oui | 25 | non | 0 |
 | `lemlist` | lemlist | 2.0.0 | clé | non | 129 | 59 | 34 | 36 | oui | 129 | non | 0 |
 | `linear` | Linear | 1.0.1 | clé | non | 27 | 12 | 9 | 6 | oui | 0 | non | 0 |
-| `linkedin_unipile` | LinkedIn (Unipile) | 1.5.0 | clé de l'hôte | oui | 29 | 25 | 1 | 3 | oui | 0 | non | 0 |
+| `linkedin_unipile` | LinkedIn (Unipile) | 1.6.0 | clé de l'hôte | oui | 29 | 25 | 1 | 3 | oui | 0 | non | 0 |
 | `mailpool` | Mailpool | 2.0.1 | clé | non | 22 | 16 | 6 | 0 | non | 22 | non | 0 |
 | `malibou` | Malibou | 1.0.1 | clé | non | 4 | 4 | 0 | 0 | oui | 4 | non | 0 |
 | `meta_ads` | Meta Ads | 1.1.1 | clé | non | 8 | 8 | 0 | 0 | non | 0 | non | 0 |
@@ -73,7 +74,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `pennylane` | Pennylane | 2.4.1 | clé | non | 123 | 78 | 31 | 14 | oui | 123 | non | 0 |
 | `pennylane_firm` | Pennylane (firm) | 1.1.2 | clé | non | 8 | 6 | 1 | 1 | oui | 8 | non | 0 |
 | `pharow` | Pharow | 1.0.0 | clé | non | 8 | 3 | 5 | 0 | oui, avec solde | 7 | non | 0 |
-| `pipecorn` | Pipecorn | 1.2.0 | clé | oui | 14 | 7 | 7 | 0 | oui, avec solde | 5 | non | 0 |
+| `pipecorn` | Pipecorn | 1.3.0 | clé | non | 26 | 11 | 12 | 3 | oui, avec solde | 5 | non | 0 |
 | `qonto` | Qonto | 1.0.1 | clé | non | 20 | 20 | 0 | 0 | oui | 20 | non | 0 |
 | `salesforce` | Salesforce | 1.0.2 | connexion d'une personne (OAuth) | non | 6 | 5 | 0 | 1 | non | 6 | non | 0 |
 | `sellsy` | Sellsy | 1.0.2 | application du client (OAuth entre machines) | non | 2 | 2 | 0 | 0 | non | 2 | non | 0 |
@@ -88,7 +89,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `wttj_ats` | Welcome to the Jungle ATS | 1.0.1 | clé | non | 10 | 7 | 3 | 0 | non | 0 | non | 0 |
 | `yousign` | Yousign | 1.1.2 | clé | non | 13 | 5 | 7 | 1 | oui | 0 | non | 0 |
 | `zohoanalytics` | Zoho Analytics | 1.0.1 | application du client (OAuth entre machines) | non | 4 | 4 | 0 | 0 | oui | 0 | non | 0 |
-| **total : 71** |  |  |  |  | 1681 | 1064 | 377 | 240 |  | 1150 |  | 0 |
+| **total : 72** |  |  |  |  | 1697 | 1071 | 382 | 244 |  | 1154 |  | 0 |
 
 ## Par type
 
@@ -99,4 +100,4 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | compte de service (assertion signée) | 1 | 6 |
 | clé de l'hôte | 2 | 30 |
 | sans clé | 0 | 0 |
-| clé | 55 | 1544 |
+| clé | 56 | 1560 |

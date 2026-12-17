@@ -1,0 +1,160 @@
+# yaml-language-server: $schema=../connector.schema.json
+# Discord API reference: https://discord.com/developers/docs/reference
+# Messages: https://discord.com/developers/docs/resources/message#create-message
+#
+# Qualification
+# - Access: the organization's own Discord application with a bot user. A
+#   person of the organization creates the application in the Discord
+#   developer portal, copies its bot token, and invites the bot to the
+#   server with the View Channels and Send Messages permissions. No
+#   platform key: the bot posts in the organization's own server.
+# - Auth: Authorization: Bot <token>.
+# - Rights: those of the bot's roles on each channel. A channel the bot
+#   cannot see answers 403 (Missing Access); one where it cannot post
+#   answers 403 (Missing Permissions). The token cannot be narrowed: the
+#   server's roles do it.
+# - Cost: free, per request.
+# - Commits: a posted message is seen at once by every member of the
+#   channel. allowed_mentions is a constant with no parse: no @everyone,
+#   @here, role or user mention ever pings anyone.
+# - Hidden from the agent: nothing secret comes back; a message's answer
+#   carries the bot's own public profile only.
+# - Limits: a global limit of 50 requests per second per bot, and per-route
+#   limits the answers state (429 with retry_after). A message is 2,000
+#   characters at most.
+# - Address: one host for every account.
+# - Owner: a product used by many companies.
+#
+# Choices
+# - Posting only, plus the reads needed to find where to post: the bot's
+#   identity (the probe), its servers and their channels. Reading messages
+#   is left out: it needs the Message Content privileged intent, which a
+#   server owner must switch on in the portal.
+# - A bot token, not a webhook: a webhook's secret lives in its URL path,
+#   which the format does not carry as a secret.
+# - A reply in a thread or under a message: reply_to (a message id of the
+#   same channel); a thread is itself a channel, posted to by its id.
+# - The User-Agent Discord asks of a bot is sent as a constant header.
+#
+# Not verified by a real call (no token at hand): that posting over HTTP
+# works for a bot that never opened a gateway connection (Discord's
+# documentation says a bot must connect to the gateway once before it can
+# send messages); the exact error codes of a missing permission.
+#
+# Not described here:
+# - reading messages, reactions, editing or deleting a message, embeds,
+#   files, threads creation, slash commands, direct messages to a person;
+# - webhooks (see Choices).
+connector:
+  name: discord
+  label: Discord
+  description: >-
+    Discord, a messaging app for communities and teams: post a message to a channel of your server under your
+    own bot's name, list the servers the bot is in and their channels. Your organization's own bot token; posting
+    only, the bot never reads messages.
+  logo_domain: discord.com
+  namespace: discord
+  version: 1.0.0
+  api_version: v10
+  base_url: https://discord.com/api/v10
+  auth: { kind: api_key, in: header, name: Authorization, key: bot_token, prefix: "Bot " }
+  credential:
+    - { name: bot_token, label: Bot token, secret: true }
+  # The organization's own bot, created in its Discord developer portal. No platform key.
+  modes: [byo_org, byo_user]
+  headers: { User-Agent: "DiscordBot (https://github.com/otomata-tech/oto-core, 1.0.0)" }
+  timeout_s: 30
+  rate_limit: { requests: 40, seconds: 1 }
+  probe: { function: get_me }
+  errors:
+    - { status: 400, code: invalid_request, retryable: false,
+        message: "Discord rejected the request: a value is invalid (a message over 2,000 characters, an empty message, a reply_to that is not a message of this channel)." }
+    - { status: 401, code: token_refused, retryable: false, marks_account: credential_rejected,
+        message: "Discord rejected the bot token: invalid, or reset in the developer portal. Copy the bot token again (Developer portal, your application, Bot, Reset Token) and set it again." }
+    - { status: 403, code: forbidden, retryable: false,
+        message: "The bot may not do this here: it cannot see this channel, or may not send messages in it. A server admin gives the bot's role View Channel and Send Messages on the channel, or invites the bot to the server." }
+    - { status: 404, code: not_found, retryable: false,
+        message: "Not found in Discord: wrong id, or a server or channel the bot is not in." }
+    - { status: 429, code: rate_limited, retryable: true,
+        message: "Discord rate limit reached: wait the retry_after seconds the answer gives, then retry." }
+    - { status: [500, 502, 503, 504], code: upstream_unavailable, retryable: false,
+        message: "Discord failed. A read can be retried; a message may have been posted: check the channel before posting again." }
+
+functions:
+  - name: get_me
+    class: read
+    description: >-
+      Say which Discord bot the token acts as: id, username, bot (true). Free, needs no argument; the connection
+      check. In French: quel bot discord, identité du compte discord.
+    input: { type: object, additionalProperties: false, properties: {} }
+    examples:
+      - { title: The bot behind the token, input: {} }
+    call:
+      method: GET
+      path: /users/@me
+    cost: &request { per: request }
+
+  - name: list_servers
+    class: read
+    description: >-
+      List the Discord servers (guilds) the bot is a member of: id, name, owner, permissions (the bot's, as a
+      bit set). The id of a server is the guild_id of list_channels. Up to 200 servers. A server missing here
+      has not invited the bot. In French: serveurs discord du bot, lister les serveurs discord.
+    input: { type: object, additionalProperties: false, properties: {} }
+    examples:
+      - { title: The bot's servers, input: {} }
+    call:
+      method: GET
+      path: /users/@me/guilds
+    cost: *request
+
+  - name: list_channels
+    class: read
+    description: >-
+      List the channels of a Discord server the bot is in: id, name, type (0 text, 2 voice, 4 category, 5
+      announcement, 11 and 12 threads, 13 stage, 15 forum), parent_id (its category), position, topic. Post to a
+      text (0) or announcement (5) channel by its id. Active threads are not listed here. In French: canaux d'un
+      serveur discord, trouver l'id d'un salon discord.
+    input:
+      type: object
+      additionalProperties: false
+      required: [guild_id]
+      properties:
+        guild_id: { type: string, pattern: "^[0-9]{15,21}$", description: "The server's id, from list_servers." }
+    examples:
+      - { title: The channels of a server, input: { guild_id: "100000000000000001" } }
+    call:
+      method: GET
+      path: /guilds/{guild_id}/channels
+    output:
+      strip: [permission_overwrites]
+    cost: *request
+
+  - name: post_message
+    class: sensitive
+    description: >-
+      Post a message to a Discord channel (a text or announcement channel, or a thread, by its id) under the bot's
+      name, seen at once by every member who can read the channel. content is Discord markdown, 2,000 characters
+      at most: split a longer text yourself into several posts. Mentions are shown but never ping anyone
+      (@everyone, @here, roles and users included). reply_to (a message id of the same channel) posts it as a
+      reply to that message. The answer gives the message's id. The bot must be in the server and allowed to
+      send messages in the channel. In French: envoyer un message discord, poster dans un salon discord.
+    input:
+      type: object
+      additionalProperties: false
+      required: [channel_id, content]
+      properties:
+        channel_id: { type: string, pattern: "^[0-9]{15,21}$", description: "The channel's or thread's id, from list_channels." }
+        content: { type: string, minLength: 1, maxLength: 2000, personal: true, description: "Message text (Discord markdown), at most 2,000 characters." }
+        reply_to: { type: string, pattern: "^[0-9]{15,21}$", description: "Id of a message of the same channel to reply to." }
+    examples:
+      - { title: A message in a channel, input: { channel_id: "100000000000000002", content: "The daily call list is ready: 12 accounts, 18 decision-makers." } }
+      - { title: A reply to a message, input: { channel_id: "100000000000000002", content: "Done, see the summary above.", reply_to: "100000000000000003" } }
+    call:
+      method: POST
+      path: /channels/{channel_id}/messages
+      body: { content: content, message_reference: { message_id: reply_to } }
+      constants: { body: { allowed_mentions: { parse: [] } } }
+    cost: *request
+    effect: send
+    confirm: { summary: "Post a message to Discord channel {channel_id} under the bot's name, seen by its members." }
