@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Any
+from typing import Any, Optional
 from urllib.parse import quote, unquote
 
 from ..const import _SCRAPE_TIMEOUT, _sections_param, _slug_from_company_url
@@ -19,6 +19,8 @@ from ..open_addresses import without_open_addresses
 
 
 # A member profile address: `[https://][xx.|www.]linkedin.com/in/<slug>[/…][?…][#…]`.
+# The `variant` of a member profile, as the Unipile v2 reference lists them.
+PROFILE_VARIANTS = ("linkedin_classic", "linkedin_recruiter", "linkedin_sales_navigator")
 _MEMBER_URL = re.compile(
     r"^(?:https?://)?(?:[a-z0-9-]+\.)*linkedin\.com/in/([^/?#]+)", re.IGNORECASE)
 _ESCAPE = re.compile(r"%[0-9A-F]{2}")
@@ -88,10 +90,13 @@ class _ProfilesMixin:
             return True
         return _without_accents(req) in {_without_accents(c) for c in cands}
 
-    def get_profile(self, identifier: str, sections: str = "*") -> dict:
+    def get_profile(self, identifier: str, sections: str = "*",
+                    variant: Optional[str] = None) -> dict:
         """Full profile. `identifier` = public identifier (slug, percent-encoded
         or not), profile address (`https://www.linkedin.com/in/<slug>/`) or
-        provider id — see `_member_path_segment`.
+        provider id — see `_member_path_segment`. `variant` = the product the profile is
+        read through (`linkedin_classic`, `linkedin_recruiter`, `linkedin_sales_navigator`);
+        Unipile's default otherwise.
 
         #153 guard: rejects a response that doesn't match the requested member
         (wrong pairing observed under concurrency) → retryable `UnipileError`."""
@@ -99,6 +104,11 @@ class _ProfilesMixin:
         secs = _sections_param(sections)
         if secs:
             params["with_sections"] = secs
+        if variant:
+            if variant not in PROFILE_VARIANTS:
+                raise UnipileError(
+                    f"get_profile: variant must be one of {', '.join(PROFILE_VARIANTS)}.")
+            params["variant"] = variant
         data = self._request(
             "GET", self._acct(f"/users/{_member_path_segment(identifier)}"), params=params
         )

@@ -13,6 +13,7 @@ from typing import Any, Optional
 from ..const import _API_PREFIX, _SCRAPE_TIMEOUT, _URL_SEARCH_TIMEOUT
 from ..errors import UnipileError
 from ..open_addresses import without_open_addresses
+from .recruiter import PEOPLE_SEARCH_FIELDS, _only
 
 # The function of the description `linkedin_unipile` that describes each search: one per
 # product and category (Recruiter has no companies search), and one per product by pasted URL.
@@ -79,15 +80,28 @@ class _SearchMixin:
         advanced_keywords: Optional[dict] = None,
         industry: Optional[dict] = None,
         skills: Optional[list] = None,
+        recruiter_filters: Optional[dict] = None,
     ) -> dict:
         """LinkedIn search. `company`/`location`/`industry`/`skills` = names (resolved
         into facets) or numeric ids; `industry`/`skills` also accept a dict
         `{include?, exclude?}`. The encoding shapes vary by PRODUCT and by
-        FACET (verified live, see `_facet_field`) — the caller just passes names/ids."""
+        FACET (verified live, see `_facet_field`) — the caller just passes names/ids.
+
+        `recruiter_filters` (Recruiter people search only): the other fields of the Recruiter
+        body, as the v2 reference names them and shapes them (`spotlights` such as
+        OPEN_TO_WORK, `job_title` / `occupation` with their `preferences`, `seniority`,
+        `years_of_experience`…), sent as given. A field also built from the arguments above
+        (`location`, `current_company`, `industry`, `skills`, `network_distance`, `keywords`)
+        is refused: it is given once."""
         prefix = _API_PREFIX.get(api, _API_PREFIX["classic"])
         api_norm = api if api in _API_PREFIX else "classic"
         cat = "companies" if category == "companies" else "people"
         function = SEARCH_FUNCTIONS.get((api_norm, cat))
+        if recruiter_filters and (api_norm != "recruiter" or cat != "people" or url):
+            raise UnipileError(
+                "search: recruiter_filters apply to the Recruiter people search only "
+                "(api='recruiter', category='people', no url).")
+        extra = _only("recruiter search", recruiter_filters, PEOPLE_SEARCH_FIELDS)
         if function is None and not url:
             raise UnipileError(
                 f"search: api={api!r} has no {cat} search (Unipile v2 serves people "
@@ -165,6 +179,12 @@ class _SearchMixin:
                                    dict_input=isinstance(skills, dict))
             if sk is not None:
                 body["skills"] = sk
+        twice = sorted(k for k in extra if k in body)
+        if twice:
+            raise UnipileError(
+                f"search: {', '.join(twice)} given both as an argument and in "
+                "recruiter_filters: give it once.")
+        body.update(extra)
         return without_open_addresses(function, self._norm(self._request(
             "POST", self._acct(path), params=params, json=body,
             timeout=_SCRAPE_TIMEOUT,
