@@ -243,7 +243,13 @@ class LinkedInAudiencesClient(LinkedInAdsClient):
 
     def stream_users(self, segment_id: Any, action: str, members: Iterable[Any]) -> dict:
         """ADD or REMOVE people (`user_element` for a member's keys), split into calls
-        of `MAX_BATCH`. Emails leave hashed. → `{total, succeeded, failed}`."""
+        of `MAX_BATCH`. Emails leave hashed. → `{total, succeeded, failed}`.
+
+        A whole-call refusal (401/403/429/5xx, or a 400 on the batch's syntax) raises
+        `UpstreamHTTPError`: with more than `MAX_BATCH` entries, the chunks already sent
+        stay sent and their receipt is lost. Replaying the whole list is safe (LinkedIn
+        answers 201 to a repeated ADD or REMOVE); a caller that needs the receipt sends
+        at most `MAX_BATCH` per call."""
         return self._stream(f"/dmpSegments/{dmp_segment_id(segment_id)}/users", action,
                             members, user_element)
 
