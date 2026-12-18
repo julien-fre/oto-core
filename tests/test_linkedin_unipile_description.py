@@ -111,7 +111,6 @@ RECRUITER_EVERY = {
     "hide_previously_viewed": {"timespan": "PAST_MONTH"}, "group": ["g-1"], "is_past_applicant": False,
     "notes": ["met at meetup"], "tags": {"include": ["t-1"]}, "project": {"exclude": [{"id": "p-1", "title": "Old project"}]},
     "load_saved_search": {"id": "ss-1", "new_results_only": True}, "load_custom_filter": {"id": "cf-1"},
-    "save_search": {"name": "Data Paris", "project_id": "p-1"}, "save_custom_filter": {"name": "Remote seniors"},
 }
 # Chaque argument d'une recherche, pour chaque fonction : tous ensemble, puis le curseur seul.
 SEARCH_EVERY = {

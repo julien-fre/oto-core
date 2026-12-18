@@ -527,7 +527,96 @@ def test_the_enums_the_description_lists_are_the_reference():
         "getInmailCredits", "service")
     assert functions["get_profile"]["input"]["properties"]["variant"]["enum"] == list(PROFILE_VARIANTS)
     people = functions["search_recruiter_people"]["input"]["properties"]
-    for field in set(recruiter.PEOPLE_SEARCH_FIELDS) - {"keywords", "location", "current_company", "industry",
-                                                        "network_distance", "skills"}:
+    assert not set(recruiter.SEARCH_WRITES) & set(people)
+    for field in set(recruiter.PEOPLE_SEARCH_FIELDS) - set(recruiter.SEARCH_WRITES) - {
+            "keywords", "location", "current_company", "industry", "network_distance", "skills"}:
         expected = OPS[PEOPLE]["requestBody"]["properties"][field]
         assert {k: v for k, v in people[field].items() if k != "personal"} == expected, field
+
+
+# ---- la recherche telle qu'on la fait : Open to Work + compétence + lieu + intitulé ------------
+
+def _search_with_names(**kwargs):
+    """La recherche Recruiter avec des NOMS : les noms passent par les paramètres Recruiter (réponse au
+    format de la référence), la recherche part ensuite."""
+    def answer_for(method, url, json):
+        if url.endswith("/linkedin/recruiter/search/parameters"):
+            return {"object": "LinkedinSearchParametersList", "data": [
+                {"object": "SearchParameter", "id": f"{json['type'].lower()}-1", "name": json["keywords"]}]}
+        return {"object": "LinkedinSearch", "items": [], "paging": {}}
+
+    sent = []
+
+    def request(self, method, url, **kw):
+        sent.append({"method": method, "url": url, "params": kw.get("params"), "json": kw.get("json")})
+        return _Answer(answer_for(method, url, kw.get("json")))
+
+    with mock.patch.object(unipile_client.requests.Session, "request", request):
+        UnipileClient(api_key="k", account_id=ACCOUNT).search(api="recruiter", **kwargs)
+    return sent
+
+
+def test_open_to_work_skill_location_title_is_one_body_of_the_reference():
+    sent = _search_with_names(
+        keywords="data", skills=["Python"], location=["Paris"],
+        recruiter_filters={"spotlights": ["OPEN_TO_WORK"],
+                           "job_title": [{"name": "Data engineer", "preferences": "OPEN_TO_WORK"}]})
+    lookups = [s for s in sent if s["url"].endswith("/search/parameters")]
+    for s in lookups:
+        jsonschema.validate(s["json"], _strict(OPS["getRecruiterSearchParameters"]["requestBody"]))
+    search = sent[-1]
+    assert search["url"] == BASE + "/linkedin/recruiter/search/people"
+    assert search["json"] == {
+        "keywords": "data", "location": [{"id": "location-1"}], "skills": [{"name": "skill-1"}],
+        "spotlights": ["OPEN_TO_WORK"],
+        "job_title": [{"name": "Data engineer", "preferences": "OPEN_TO_WORK"}]}
+    jsonschema.validate(search["json"], _strict(OPS[PEOPLE]["requestBody"]))
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"company": ["Acme"], "industry": {"include": ["Tech"], "exclude": ["Bank"]},
+     "skills": {"include": ["Python"], "exclude": ["PHP"]}, "network_distance": [1, 2]},
+    {"company": ["1441"], "location": ["105015875"], "skills": ["5678"]},
+])
+def test_the_arguments_of_the_older_search_follow_the_reference_for_recruiter(kwargs):
+    jsonschema.validate(_search_with_names(**kwargs)[-1]["json"], _strict(OPS[PEOPLE]["requestBody"]))
+
+
+def test_advanced_keywords_is_refused_for_recruiter_before_any_call():
+    with mock.patch.object(unipile_client.requests.Session, "request") as request:
+        with pytest.raises(UnipileError, match="recruiter_filters"):
+            UnipileClient(api_key="k", account_id=ACCOUNT).search(
+                api="recruiter", advanced_keywords={"title": "CTO"})
+    assert not request.called
+
+
+@pytest.mark.parametrize("call", [
+    lambda c: c.search(api="recruiter", recruiter_filters={"save_search": {"name": "x", "project_id": "p"}}),
+    lambda c: c.search_talent_pool("p", {"channel_id": "c", "save_custom_filter": {"name": "x"}}),
+])
+def test_a_search_never_saves_on_the_account(call):
+    with mock.patch.object(unipile_client.requests.Session, "request") as request:
+        with pytest.raises(UnipileError, match="only reads"):
+            call(UnipileClient(api_key="k", account_id=ACCOUNT))
+    assert not request.called
+
+
+# ---- la vue Recruiter d'un profil passe la garde d'identité ---------------------------------------
+
+@pytest.mark.parametrize("requested", ["marie-dupont", "ACoAAB1x2y3"])
+def test_the_recruiter_view_of_a_profile_passes_the_identity_guard(requested):
+    """Au format de la référence : `id` (son format n'y est pas documenté), `public_identifier`, et
+    `specifics.member_id`. Ni le slug ni l'id demandé ne sont rejetés pour un `id` d'une autre forme."""
+    answer = {"object": "UserProfile", "id": "AEMAAB9z8y7", "provider": "linkedin", "type": "user",
+              "display_name": "Marie Dupont", "is_blocked": False, "public_identifier": "marie-dupont",
+              "specifics": {"member_id": "ACoAAB1x2y3"}}
+    sent, returned = _sent(lambda c: c.get_profile(requested, variant="linkedin_recruiter"), answer)
+    assert returned["public_identifier"] == "marie-dupont"
+    assert sent[0]["params"] == {"variant": "linkedin_recruiter"}
+
+
+def test_a_profile_of_someone_else_is_still_rejected():
+    answer = {"object": "UserProfile", "id": "AEMAAB9z8y7", "public_identifier": "jean-martin",
+              "specifics": {"member_id": "ACoAAZZZ"}}
+    with pytest.raises(UnipileError, match="identity_mismatch"):
+        _sent(lambda c: c.get_profile("marie-dupont", variant="linkedin_recruiter"), answer)

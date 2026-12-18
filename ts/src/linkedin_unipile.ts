@@ -1094,12 +1094,6 @@ export const searchRecruiterPeople = defineFunction({
         "type": "object"
       },
       "load_custom_filter": {"properties": {"id": {"type": "string"}}, "required": ["id"], "type": "object"},
-      "save_search": {
-        "properties": {"name": {"type": "string"}, "project_id": {"type": "string"}},
-        "required": ["name", "project_id"],
-        "type": "object"
-      },
-      "save_custom_filter": {"properties": {"name": {"type": "string"}}, "required": ["name"], "type": "object"},
       "cursor": {"type": "string", "minLength": 1, "description": "next_cursor of the previous page, passed alone."}
     },
     "dependentSchemas": {"cursor": {"maxProperties": 1}}
@@ -1116,7 +1110,7 @@ export const searchRecruiterPeople = defineFunction({
     path: "/linkedin/recruiter/search/people",
     pathParams: [],
     query: {"cursor": "cursor"},
-    body: {"keywords": "keywords", "location": "location", "current_company": "current_company", "industry": "industry", "network_distance": "network_distance", "skills": "skills", "spotlights": "spotlights", "job_title": "job_title", "occupation": "occupation", "seniority": "seniority", "years_of_experience": "years_of_experience", "years_in_current_position": "years_in_current_position", "years_in_current_company": "years_in_current_company", "workplace_type": "workplace_type", "employment_type": "employment_type", "company": "company", "past_company": "past_company", "company_size": "company_size", "school": "school", "field_of_study": "field_of_study", "degree": "degree", "graduation_year": "graduation_year", "spoken_language": "spoken_language", "profile_language": "profile_language", "job_function": "job_function", "first_name": "first_name", "last_name": "last_name", "postal_code": "postal_code", "postal_code_radius": "postal_code_radius", "recently_joined": "recently_joined", "is_military_veteran": "is_military_veteran", "recruiting_activity": "recruiting_activity", "hide_previously_viewed": "hide_previously_viewed", "group": "group", "is_past_applicant": "is_past_applicant", "notes": "notes", "tags": "tags", "project": "project", "load_saved_search": "load_saved_search", "load_custom_filter": "load_custom_filter", "save_search": "save_search", "save_custom_filter": "save_custom_filter"},
+    body: {"keywords": "keywords", "location": "location", "current_company": "current_company", "industry": "industry", "network_distance": "network_distance", "skills": "skills", "spotlights": "spotlights", "job_title": "job_title", "occupation": "occupation", "seniority": "seniority", "years_of_experience": "years_of_experience", "years_in_current_position": "years_in_current_position", "years_in_current_company": "years_in_current_company", "workplace_type": "workplace_type", "employment_type": "employment_type", "company": "company", "past_company": "past_company", "company_size": "company_size", "school": "school", "field_of_study": "field_of_study", "degree": "degree", "graduation_year": "graduation_year", "spoken_language": "spoken_language", "profile_language": "profile_language", "job_function": "job_function", "first_name": "first_name", "last_name": "last_name", "postal_code": "postal_code", "postal_code_radius": "postal_code_radius", "recently_joined": "recently_joined", "is_military_veteran": "is_military_veteran", "recruiting_activity": "recruiting_activity", "hide_previously_viewed": "hide_previously_viewed", "group": "group", "is_past_applicant": "is_past_applicant", "notes": "notes", "tags": "tags", "project": "project", "load_saved_search": "load_saved_search", "load_custom_filter": "load_custom_filter"},
     headers: {},
   },
   timeoutMs: 60000,
@@ -2430,13 +2424,13 @@ export const getTalentPoolApplicant = defineFunction({
       "applicant_id": {
         "type": "string",
         "minLength": 1,
-        "description": "Id of the applicant, from list_talent_pool_applicants.",
+        "description": "Profile ID of the applicant (the reference's words): profile.id of an item of list_talent_pool_applicants.",
         "personal": true
       }
     }
   },
   examples: [
-    { title: "One applicant", input: {"project_id": "1234567", "applicant_id": "98765"} },
+    { title: "One applicant", input: {"project_id": "1234567", "applicant_id": "AEMAAB1x2y3"} },
   ],
   refusals: [
     { code: "applicant_not_found", when: 404, message: "No applicant with this id in this project: take it from list_talent_pool_applicants." },
@@ -2772,12 +2766,6 @@ export const searchTalentPool = defineFunction({
             },
             "type": "array"
           },
-          "save_custom_filter": {"properties": {"name": {"type": "string"}}, "required": ["name"], "type": "object"},
-          "save_search": {
-            "properties": {"name": {"type": "string"}, "project_id": {"type": "string"}},
-            "required": ["name", "project_id"],
-            "type": "object"
-          },
           "school": {
             "items": {
               "properties": {
@@ -2906,7 +2894,7 @@ export const sendRecruiterInmail = defineFunction({
   connector: "linkedin_unipile",
   class: "sensitive",
   act: true,
-  description: "Start a Recruiter conversation with a member from the connected account: an InMail (spends one InMail credit, see inmail_balance) or, with send_as EMAIL, an email. inbox is a Recruiter inbox id of the account, from list_inboxes; recruiter carries subject and signature (required), visibility, intent, channel_type and an optional scheduled follow_up. attendee_id is the member's id as the Recruiter search returns it. The member receives it at once. In French: envoyer un inmail recruiter, message à un candidat.",
+  description: "Start a Recruiter conversation with a member from the connected account: an InMail (spends one InMail credit, see inmail_balance) or, with send_as EMAIL, an email. inbox is a Recruiter inbox id of the account, from list_inboxes; recruiter carries subject and signature (required), visibility, intent, channel_type and an optional scheduled follow_up. attendee_id is the id of a Recruiter search result, passed unchanged (its format is not documented). The member receives it at once. In French: envoyer un inmail recruiter, message à un candidat.",
   schema: {
     "type": "object",
     "additionalProperties": false,
@@ -2915,7 +2903,7 @@ export const sendRecruiterInmail = defineFunction({
       "attendee_id": {
         "type": "string",
         "minLength": 1,
-        "description": "Id of the member, from a Recruiter search result.",
+        "description": "The id of a Recruiter search result, passed unchanged.",
         "personal": true
       },
       "text": {"type": "string", "minLength": 1, "description": "Text of the message."},
@@ -3013,7 +3001,7 @@ export const sendRecruiterInmail = defineFunction({
     }
   },
   examples: [
-    { title: "An InMail to a candidate", input: {"attendee_id": "AEMAAB1x2y3", "text": "Hello, would you be open to a data engineer role?", "inbox": "INBOX-0", "recruiter": {"subject": "Data engineer role", "signature": "Jane, Sample Co"}} },
+    { title: "An InMail to a candidate", input: {"attendee_id": "id-of-a-search-result", "text": "Hello, would you be open to a data engineer role?", "inbox": "INBOX-0", "recruiter": {"subject": "Data engineer role", "signature": "Jane, Sample Co"}} },
   ],
   refusals: [
     { code: "member_not_found", when: 404, message: "No member or inbox with this id: take the member from a Recruiter search and the inbox from list_inboxes." },

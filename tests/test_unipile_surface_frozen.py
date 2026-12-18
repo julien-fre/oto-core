@@ -36,6 +36,8 @@ EXPECTED_MEMBERS = {
     '_mention_ref': "(self, target: 'Any') -> 'str'",
     '_norm': "(data: 'Any') -> 'Any'",
     '_post_ref': "(self, post_id: 'Any') -> 'str'",
+    '_recruiter_facet_field': "(self, facet_type: 'str', value, dict_input: 'bool')",
+    '_recruiter_facets': "(self, facet_type: 'str', values: 'Optional[list[str]]') -> 'list[dict]'",
     '_request': "(self, method: 'str', path: 'str', params: 'Optional[dict]' = None, json: 'Optional[dict]' = None, timeout: 'Optional[tuple]' = None) -> 'Any'",
     '_resolve_company_slugs': "(self, name: 'str', limit: 'int' = 5) -> 'list[str]'",
     '_sanitize': "(self, msg: 'str') -> 'str'",

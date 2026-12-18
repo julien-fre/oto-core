@@ -8,10 +8,11 @@ Bodies follow the Unipile v2 reference. A body made of many optional filters is 
 be the reference's field names for that operation (`*_FIELDS`, kept equal to the reference by the tests): an unknown
 key is refused here, before any call, instead of being dropped or misread upstream. The values pass as given.
 
-Identifiers (from the reference): a Recruiter search result carries `id` (the user), `candidate_id` and
-`member_id`; the pipeline takes `candidate_id` ("the ID of the Candidate (or the User Profile ID)"); a resume takes
-the applicant's profile id (`AEM…`), not the applicant id; a pipeline stage and a talent-pool channel are ids read
-on the hiring project (`pipeline.stages[].id`, `talent_pool.channels[].id`).
+Identifiers (from the reference): a Recruiter search result carries `id` ("the ID of the user"), `candidate_id`
+and `member_id`, formats undocumented; an InMail takes a search result's `id`, unchanged; the pipeline takes
+`candidate_id` ("the ID of the Candidate (or the User Profile ID)"); one applicant and its resume take the
+applicant's Profile ID (`profile.id`, "AEM…" for the resume); a pipeline stage and a talent-pool channel are ids
+read on the hiring project (`pipeline.stages[].id`, `talent_pool.channels[].id`).
 """
 
 from __future__ import annotations
@@ -34,6 +35,9 @@ PEOPLE_SEARCH_FIELDS = (
     "tags",
 )
 TALENT_POOL_SEARCH_FIELDS = PEOPLE_SEARCH_FIELDS + ("channel_id",)
+# The people-search fields that SAVE on the account (a saved search, a custom filter): a search reads, so the
+# client refuses them there.
+SEARCH_WRITES = ("save_search", "save_custom_filter")
 APPLICANT_FIELDS = (
     "keywords", "sort_by", "spotlights", "location", "company", "skills", "school", "industry", "job_title",
     "spoken_language", "spoken_language_proficiency", "network_distance", "years_of_experience",
@@ -172,13 +176,14 @@ class _RecruiterMixin:
             params=_page(cursor, limit), json=body)), listed=True)
 
     def get_talent_pool_applicant(self, project_id: str, applicant_id: str) -> dict:
+        """One applicant. `applicant_id` is the applicant's Profile ID (`profile.id` of an applicants item)."""
         return without_open_addresses("get_talent_pool_applicant", self._request(
             "GET", self._acct(f"/linkedin/recruiter/projects/{_q(project_id)}"
                               f"/talent-pool/applicants/{_q(applicant_id)}")))
 
     def talent_pool_resume_url(self, project_id: str, applicant_profile_id: str) -> str:
         """The address of an applicant's resume (a file, behind the API key): the caller downloads it with the
-        key. `applicant_profile_id` is the applicant's PROFILE id (`AEM…`), not the applicant id. No call."""
+        key. `applicant_profile_id` is the applicant's Profile ID (`profile.id`, `AEM…`). No call."""
         if not applicant_profile_id:
             raise UnipileError("talent pool resume: applicant_profile_id required.")
         return (f"{self.base_url}"
@@ -191,6 +196,10 @@ class _RecruiterMixin:
         `channel_id` (required), the id of the project's RECRUITER_SEARCH channel
         (`talent_pool.channels[].id`)."""
         body = _only("talent pool search", filters, TALENT_POOL_SEARCH_FIELDS)
+        writes = sorted(k for k in body if k in SEARCH_WRITES)
+        if writes:
+            raise UnipileError(f"talent pool search: {', '.join(writes)} would save on the Recruiter account: a "
+                               "search only reads.")
         if not body.get("channel_id"):
             raise UnipileError("talent pool search: channel_id required (the project's RECRUITER_SEARCH "
                                "channel).")
@@ -203,7 +212,8 @@ class _RecruiterMixin:
     def send_recruiter_inmail(self, attendee_id: str, text: str, inbox: str, recruiter: dict) -> dict:
         """Start a Recruiter conversation (InMail by default, or email with `send_as` EMAIL) in `inbox`, an id
         from `list_inboxes`: `POST /inboxes/{inbox}/chats/send` with `specifics.linkedin.recruiter`
-        (`subject` and `signature` required). Spends an InMail credit when sent as InMail."""
+        (`subject` and `signature` required). `attendee_id` is the `id` of a Recruiter search result, passed
+        unchanged. Spends an InMail credit when sent as InMail."""
         if not inbox:
             raise UnipileError("recruiter InMail: inbox required (an inbox id of the account).")
         if not attendee_id:

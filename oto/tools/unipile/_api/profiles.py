@@ -71,7 +71,8 @@ class _ProfilesMixin:
     def _identity_ok(requested: str, resp: dict, expect_object: str) -> bool:
         """True if `resp` matches both the requested type AND identifier.
         Tolerates slug↔id (compares requested to `public_identifier`, `id`,
-        `provider_id`, `member_urn`), and the forms of one slug: a profile
+        `provider_id`, `member_urn`, `specifics.member_id` — a product's view, Recruiter's, may answer
+        another `id` for the same member), and the forms of one slug: a profile
         address, percent-encoded or not, any case (see `_comparable`),
         with or without its accents (a slug read under its accent-free form)."""
         if not isinstance(resp, dict):
@@ -80,10 +81,11 @@ class _ProfilesMixin:
         if obj and expect_object and obj != expect_object:
             return False  # e.g. requested UserProfile, received CompanyProfile (#148/#149)
         req = _comparable(requested)
+        specifics = resp.get("specifics") if isinstance(resp.get("specifics"), dict) else {}
         cands = {
             _comparable(resp.get(k, ""))
             for k in ("public_identifier", "id", "provider_id", "member_urn")
-        }
+        } | {_comparable(specifics.get("member_id") or "")}
         if not any(cands):
             return True  # no id to compare → let it through
         if req in cands:

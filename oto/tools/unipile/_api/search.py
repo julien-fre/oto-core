@@ -13,7 +13,7 @@ from typing import Any, Optional
 from ..const import _API_PREFIX, _SCRAPE_TIMEOUT, _URL_SEARCH_TIMEOUT
 from ..errors import UnipileError
 from ..open_addresses import without_open_addresses
-from .recruiter import PEOPLE_SEARCH_FIELDS, _only
+from .recruiter import PEOPLE_SEARCH_FIELDS, SEARCH_WRITES, _only
 
 # The function of the description `linkedin_unipile` that describes each search: one per
 # product and category (Recruiter has no companies search), and one per product by pasted URL.
@@ -49,6 +49,23 @@ class _SearchMixin:
         items = (data or {}).get("data") or (data or {}).get("items") or []
         return [{"id": it.get("id"),
                  "name": it.get("name") or it.get("title")} for it in items]
+
+    def _recruiter_facets(self, facet_type: str, values: Optional[list[str]]) -> list[dict]:
+        """Recruiter filter values as `{id, name?}`: a numeric id passes as is, a name is resolved by the
+        Recruiter parameters (`POST /linkedin/recruiter/search/parameters`, source SEARCH), the reference's
+        source of these ids, which also gives the label (`name`) some filters require."""
+        out: list[dict] = []
+        for v in values or []:
+            v = str(v).strip()
+            if v.isdigit():
+                out.append({"id": v})
+                continue
+            found = (self.recruiter_search_parameters(facet_type, "SEARCH", keywords=v) or {})
+            items = found.get("items") or found.get("data") or []
+            if not items:
+                raise UnipileError(f"Recruiter filter {facet_type} not found for: {v!r}")
+            out.append({"id": str(items[0]["id"]), "name": items[0].get("name")})
+        return out
 
     def _as_facet_ids(self, facet_type: str, values: Optional[list[str]]) -> list[str]:
         if not values:
@@ -102,6 +119,14 @@ class _SearchMixin:
                 "search: recruiter_filters apply to the Recruiter people search only "
                 "(api='recruiter', category='people', no url).")
         extra = _only("recruiter search", recruiter_filters, PEOPLE_SEARCH_FIELDS)
+        writes = sorted(k for k in extra if k in SEARCH_WRITES)
+        if writes:
+            raise UnipileError(
+                f"search: {', '.join(writes)} would save on the Recruiter account: a search only reads.")
+        if advanced_keywords and api_norm == "recruiter" and not url:
+            raise UnipileError(
+                "search: advanced_keywords is not a field of the Recruiter search: pass first_name, last_name, "
+                "job_title, company or school in recruiter_filters.")
         if function is None and not url:
             raise UnipileError(
                 f"search: api={api!r} has no {cat} search (Unipile v2 serves people "
@@ -151,7 +176,8 @@ class _SearchMixin:
         # (v2 API contract verified live) — see `_facet_field`:
         #   classic          : flat list of ids ["123"] (inclusion only)
         #   sales_navigator  : {include:[ids], exclude:[ids]}
-        #   recruiter        : [{id, ...}] (objects)
+        #   recruiter        : the reference's shape per filter (`_recruiter_facet_field`), names
+        #                      resolved by the Recruiter parameters
         loc = self._facet_field("LOCATION", location, api_norm)
         if loc is not None:
             body["location"] = loc
@@ -171,10 +197,8 @@ class _SearchMixin:
             body["network_distance"] = [int(d) for d in network_distance]
         if cat == "people":
             # `skills` = SAME per-product facet encoding as location/industry
-            # (`_facet_field`): recruiter → `[{id}]` (implicit MUST_HAVE) and
-            # `[{id, priority:"DOESNT_HAVE"}]` for exclusion — shape confirmed by the
-            # Unipile doc (Recruiter people search). Accepts names/ids OR dict
-            # `{include?, exclude?}` (like industry).
+            # (`_facet_field`; recruiter: `[{name: <id>}]`, exclusion by `priority:
+            # "DOESNT_HAVE"`). Accepts names/ids OR dict `{include?, exclude?}`.
             sk = self._facet_field("SKILL", skills, api_norm,
                                    dict_input=isinstance(skills, dict))
             if sk is not None:
@@ -199,6 +223,8 @@ class _SearchMixin:
         the body, or None if nothing. `exclude` on `classic` RAISES (the classic API has
         no exclusion — concatenating include+exclude returned the EXCLUDED ones, wrong
         silently)."""
+        if api == "recruiter":
+            return self._recruiter_facet_field(facet_type, value, dict_input)
         if dict_input:
             inc = self._as_facet_ids(facet_type, (value or {}).get("include"))
             exc = self._as_facet_ids(facet_type, (value or {}).get("exclude"))
@@ -221,20 +247,26 @@ class _SearchMixin:
             if exc:
                 out["exclude"] = exc
             return out
-        # recruiter: the shape depends on the FACET (verified LIVE, selected contract):
-        #   INDUSTRY → object `{include:[ids], exclude:[ids]}` (like sales_navigator);
-        #   SKILL    → `[{name: <id>}]` — ⚠️ the field is called `name` but carries the ID
-        #              (a `name`=label does NOT filter; `{id,...}` raises 400);
-        #   LOCATION/COMPANY (default) → `[{id}]`.
-        # Exclusion everywhere via `priority: "DOESNT_HAVE"`.
+        raise UnipileError(f"search: unknown product {api!r}.")
+
+    def _recruiter_facet_field(self, facet_type: str, value, dict_input: bool):
+        """A Recruiter filter (`performRecruiterPeopleSearch`), names resolved by the Recruiter parameters:
+        `industry` `{include, exclude}` of ids; `location` and `current_company` `[{id}]`; `skills` `[{name: <id>}]`,
+        the shape this client sends (`tests/test_unipile_facets_products.py`). Exclusion: `priority: "DOESNT_HAVE"`."""
+        if dict_input:
+            inc = self._recruiter_facets(facet_type, (value or {}).get("include"))
+            exc = self._recruiter_facets(facet_type, (value or {}).get("exclude"))
+        else:
+            inc, exc = self._recruiter_facets(facet_type, value), []
+        if not inc and not exc:
+            return None
         if facet_type == "INDUSTRY":
-            out2: dict[str, Any] = {}
+            out: dict[str, Any] = {}
             if inc:
-                out2["include"] = inc
+                out["include"] = [f["id"] for f in inc]
             if exc:
-                out2["exclude"] = exc
-            return out2
+                out["exclude"] = [f["id"] for f in exc]
+            return out
         key = "name" if facet_type == "SKILL" else "id"
-        objs = [{key: i} for i in inc]
-        objs += [{key: i, "priority": "DOESNT_HAVE"} for i in exc]
-        return objs
+        return ([{key: f["id"]} for f in inc]
+                + [{key: f["id"], "priority": "DOESNT_HAVE"} for f in exc])
