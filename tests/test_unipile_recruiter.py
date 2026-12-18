@@ -603,20 +603,33 @@ def test_a_search_never_saves_on_the_account(call):
 
 # ---- la vue Recruiter d'un profil passe la garde d'identité ---------------------------------------
 
-@pytest.mark.parametrize("requested", ["marie-dupont", "ACoAAB1x2y3"])
-def test_the_recruiter_view_of_a_profile_passes_the_identity_guard(requested):
-    """Au format de la référence : `id` (son format n'y est pas documenté), `public_identifier`, et
-    `specifics.member_id`. Ni le slug ni l'id demandé ne sont rejetés pour un `id` d'une autre forme."""
+@pytest.mark.parametrize("member_id", ["ACoAAB1x2y3", "123456789", None])
+@pytest.mark.parametrize("requested", ["marie-dupont", "ACoAAB1x2y3", "AEMAAB9z8y7", "123456789"])
+def test_the_recruiter_view_of_a_profile_passes_the_identity_guard(requested, member_id):
+    """Au format de la référence : `id` et `specifics.member_id`, formats non documentés. Demandé par
+    id à travers un produit, la réponse peut nommer le membre par un autre id : seul le type est
+    contrôlé. Demandé par slug, le slug l'est toujours."""
     answer = {"object": "UserProfile", "id": "AEMAAB9z8y7", "provider": "linkedin", "type": "user",
               "display_name": "Marie Dupont", "is_blocked": False, "public_identifier": "marie-dupont",
-              "specifics": {"member_id": "ACoAAB1x2y3"}}
+              "specifics": {} if member_id is None else {"member_id": member_id}}
     sent, returned = _sent(lambda c: c.get_profile(requested, variant="linkedin_recruiter"), answer)
     assert returned["public_identifier"] == "marie-dupont"
     assert sent[0]["params"] == {"variant": "linkedin_recruiter"}
 
 
-def test_a_profile_of_someone_else_is_still_rejected():
-    answer = {"object": "UserProfile", "id": "AEMAAB9z8y7", "public_identifier": "jean-martin",
-              "specifics": {"member_id": "ACoAAZZZ"}}
+@pytest.mark.parametrize("requested,variant", [
+    ("marie-dupont", "linkedin_recruiter"),     # un slug se compare toujours
+    ("ACoAAZZZ9y8x7", None),                    # sans produit, un id se compare toujours
+    ("ACoAAZZZ9y8x7", "linkedin_classic"),
+])
+def test_a_profile_of_someone_else_is_still_rejected(requested, variant):
+    answer = {"object": "UserProfile", "id": "ACoAAB1x2y3", "public_identifier": "jean-martin",
+              "specifics": {"member_id": "123456789"}}
     with pytest.raises(UnipileError, match="identity_mismatch"):
-        _sent(lambda c: c.get_profile("marie-dupont", variant="linkedin_recruiter"), answer)
+        _sent(lambda c: c.get_profile(requested, variant=variant), answer)
+
+
+def test_a_company_is_rejected_even_by_id_through_recruiter():
+    with pytest.raises(UnipileError, match="identity_mismatch"):
+        _sent(lambda c: c.get_profile("ACoAAB1x2y3", variant="linkedin_recruiter"),
+              {"object": "CompanyProfile", "id": "1441"})

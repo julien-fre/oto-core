@@ -31,7 +31,7 @@ EXPECTED_MEMBERS = {
     '_engagement_page': "(self, what: 'str', post_id: 'str', offset: 'Optional[int]', limit: 'Optional[int]', comment_id: 'Optional[str]') -> 'dict'",
     '_facet_field': "(self, facet_type: 'str', value, api: 'str', dict_input: 'bool' = False)",
     '_get_company_raw': "(self, identifier: 'str') -> 'dict'",
-    '_identity_ok': "(requested: 'str', resp: 'dict', expect_object: 'str') -> 'bool'",
+    '_identity_ok': "(requested: 'str', resp: 'dict', expect_object: 'str', ids_may_differ: 'bool' = False) -> 'bool'",
     '_member_id': "(self, identifier: 'str') -> 'str'",
     '_mention_ref': "(self, target: 'Any') -> 'str'",
     '_norm': "(data: 'Any') -> 'Any'",

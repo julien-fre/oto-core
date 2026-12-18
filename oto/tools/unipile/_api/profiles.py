@@ -51,6 +51,11 @@ def _member_path_segment(identifier: str) -> str:
     return quote(in_address, safe="")
 
 
+# A member id rather than a slug: a provider id (`ACoA…`, `AE…`) or a numeric id. Slugs are
+# lowercase; these carry capitals after their prefix, or are digits only.
+_MEMBER_ID = re.compile(r"(ACo|AE)[A-Za-z0-9_-]*[A-Z][A-Za-z0-9_-]*|[0-9]+")
+
+
 def _comparable(identifier: Any) -> str:
     """Identifier reduced for the identity guard: slug of an address, percent
     escapes decoded, Unicode NFC, case-folded, no trailing slash."""
@@ -68,18 +73,23 @@ class _ProfilesMixin:
     """Member & company profiles, with the #153 anti-mismatch guard."""
 
     @staticmethod
-    def _identity_ok(requested: str, resp: dict, expect_object: str) -> bool:
+    def _identity_ok(requested: str, resp: dict, expect_object: str,
+                     ids_may_differ: bool = False) -> bool:
         """True if `resp` matches both the requested type AND identifier.
         Tolerates slug↔id (compares requested to `public_identifier`, `id`,
         `provider_id`, `member_urn`, `specifics.member_id` — a product's view, Recruiter's, may answer
         another `id` for the same member), and the forms of one slug: a profile
         address, percent-encoded or not, any case (see `_comparable`),
-        with or without its accents (a slug read under its accent-free form)."""
+        with or without its accents (a slug read under its accent-free form).
+        `ids_may_differ`: the answer may name the member by another id than the one
+        requested (a product's view of a profile requested by id): only the type is checked."""
         if not isinstance(resp, dict):
             return False
         obj = resp.get("object")
         if obj and expect_object and obj != expect_object:
             return False  # e.g. requested UserProfile, received CompanyProfile (#148/#149)
+        if ids_may_differ:
+            return True
         req = _comparable(requested)
         specifics = resp.get("specifics") if isinstance(resp.get("specifics"), dict) else {}
         cands = {
@@ -114,7 +124,12 @@ class _ProfilesMixin:
         data = self._request(
             "GET", self._acct(f"/users/{_member_path_segment(identifier)}"), params=params
         )
-        if not self._identity_ok(identifier, data, "UserProfile"):
+        # Read through a product (Recruiter, Sales Navigator) and requested by id, the answer may
+        # carry that product's id for the member, in a format the reference does not document:
+        # requested by id, the type alone is checked; requested by slug, the slug still is.
+        by_id = bool(variant) and variant != "linkedin_classic" and bool(
+            _MEMBER_ID.fullmatch(_member_slug(identifier).strip()))
+        if not self._identity_ok(identifier, data, "UserProfile", ids_may_differ=by_id):
             got = (data or {}).get("public_identifier") or (data or {}).get("id")
             raise UnipileError(
                 f"Unipile identity_mismatch: requested profile {identifier!r}, "
