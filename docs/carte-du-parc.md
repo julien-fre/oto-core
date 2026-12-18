@@ -82,6 +82,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `serper` | Serper | 1.1.1 | clé | oui | 12 | 12 | 0 | 0 | non | 12 | non | 0 |
 | `sirene` | INSEE Sirene | 1.0.1 | clé | oui | 3 | 3 | 0 | 0 | oui | 0 | non | 0 |
 | `sivan` | Sivan | 1.1.1 | clé | non | 7 | 7 | 0 | 0 | oui | 7 | non | 0 |
+| `skipcall` | Skipcall | 1.0.0 | clé | non | 44 | 27 | 14 | 3 | oui | 0 | non | 0 |
 | `slack` | Slack | 2.0.1 | clé ou connexion d'une personne (OAuth) | non | 24 | 10 | 6 | 8 | oui | 24 | non | 0 |
 | `slack_user` | Slack (personal token) | 2.0.1 | clé ou connexion d'une personne (OAuth) | non | 19 | 6 | 6 | 7 | oui | 19 | non | 0 |
 | `threecx` | 3CX | 2.0.0 | application du client (OAuth entre machines) | non | 2 | 2 | 0 | 0 | non | 2 | non | 0 |
@@ -91,7 +92,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `zohoanalytics` | Zoho Analytics | 1.0.1 | application du client (OAuth entre machines) | non | 4 | 4 | 0 | 0 | oui | 0 | non | 0 |
 | `zohocrm` | Zoho CRM | 1.0.0 | application du client (OAuth entre machines) | non | 10 | 7 | 3 | 0 | oui | 0 | non | 0 |
 | `zohodesk` | Zoho Desk | 1.0.0 | application du client (OAuth entre machines) | non | 21 | 17 | 4 | 0 | oui | 0 | non | 0 |
-| **total : 74** |  |  |  |  | 1728 | 1095 | 389 | 244 |  | 1154 |  | 0 |
+| **total : 75** |  |  |  |  | 1772 | 1122 | 403 | 247 |  | 1154 |  | 0 |
 
 ## Par type
 
@@ -102,4 +103,4 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | compte de service (assertion signée) | 1 | 6 |
 | clé de l'hôte | 2 | 30 |
 | sans clé | 0 | 0 |
-| clé | 56 | 1560 |
+| clé | 57 | 1604 |

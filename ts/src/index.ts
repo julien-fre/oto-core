@@ -64,6 +64,7 @@ import * as seranking from "./seranking"
 import * as serper from "./serper"
 import * as sirene from "./sirene"
 import * as sivan from "./sivan"
+import * as skipcall from "./skipcall"
 import * as slack from "./slack"
 import * as slackUser from "./slack_user"
 import * as threecx from "./threecx"
@@ -140,6 +141,7 @@ export { seranking }
 export { serper }
 export { sirene }
 export { sivan }
+export { skipcall }
 export { slack }
 export { slackUser }
 export { threecx }
@@ -219,6 +221,7 @@ export const connectors: readonly Connector[] = [
   serper.connector,
   sirene.connector,
   sivan.connector,
+  skipcall.connector,
   slack.connector,
   slackUser.connector,
   threecx.connector,
