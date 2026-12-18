@@ -78,14 +78,12 @@ RECRUITER_FILTERS = {
     "hide_previously_viewed": {"timespan": "PAST_MONTH"},
 }
 
-SKILLS = [{"name": "Python", "id": "1234"}, {"name": "PHP", "id": "5678", "priority": "DOESNT_HAVE"}]
-
 # operationId → (appel du client, champs du corps voulus, paramètres de query voulus).
 CALLS = {
     "performRecruiterPeopleSearch": (
         lambda c: c.search(api="recruiter", keywords="data engineer", location=["105015875"], company=["1441"],
                            industry={"include": ["4"]}, network_distance=[2],
-                           recruiter_filters={**RECRUITER_FILTERS, "skills": SKILLS}),
+                           skills={"include": ["1234"], "exclude": ["5678"]}, recruiter_filters=RECRUITER_FILTERS),
         {"keywords", "location", "current_company", "industry", "network_distance", "skills", *RECRUITER_FILTERS},
         set()),
     "performRecruiterSearchFromUrl": (
@@ -292,9 +290,11 @@ def test_the_open_to_work_search_sends_the_spotlight_and_the_preferences():
     assert body["spotlights"] == ["OPEN_TO_WORK"]
     assert "OPEN_TO_WORK" in _enum(PEOPLE, "job_title", "preferences")
     assert body["job_title"][0]["preferences"] == "OPEN_TO_WORK"
-    # Les filtres résolus ont la forme de la référence : une compétence {name: libellé, id}.
+    # A (par défaut) : la forme prouvée sur un vrai siège Recruiter — l'id de compétence sous `name`.
+    # Elle passe le schéma strict (`name` est une chaîne), mais la référence y attend le libellé :
+    # prouvée en production, divergente de la référence sur le sens de `name`.
     assert body["location"] == [{"id": "105015875"}]
-    assert body["skills"] == SKILLS
+    assert body["skills"] == [{"name": "1234"}, {"name": "5678", "priority": "DOESNT_HAVE"}]
 
 
 def test_the_recruiter_filters_are_refused_where_they_do_not_apply_and_never_twice():
@@ -539,9 +539,11 @@ def test_the_enums_the_description_lists_are_the_reference():
 # ---- la recherche telle qu'on la fait : Open to Work + compétence + lieu + intitulé ------------
 
 def _search_with_names(**kwargs):
-    """La recherche Recruiter avec des NOMS : les noms passent par les paramètres Recruiter (réponse au
-    format de la référence), la recherche part ensuite."""
+    """La recherche Recruiter avec des NOMS : A (défaut) les résout par la recherche de facettes
+    classique, B (`recruiter_lookup="recruiter"`) par les paramètres Recruiter ; la recherche part ensuite."""
     def answer_for(method, url, json):
+        if url.endswith("/linkedin/search/parameters"):
+            return {"object": "LinkedinSearchParametersList", "items": [{"id": "1001", "name": "x"}]}
         if url.endswith("/linkedin/recruiter/search/parameters"):
             return {"object": "LinkedinSearchParametersList", "data": [
                 {"object": "SearchParameter", "id": f"{json['type'].lower()}-1", "name": json["keywords"]}]}
@@ -558,9 +560,27 @@ def _search_with_names(**kwargs):
     return sent
 
 
+OPEN_TO_WORK_QUERY = dict(keywords="data", skills=["Python"], location=["Paris"],
+                          recruiter_filters={"spotlights": ["OPEN_TO_WORK"], "job_title": [
+                              {"name": "Data engineer", "preferences": "OPEN_TO_WORK"}]})
+
+
+def test_open_to_work_skill_location_title_the_proven_way():
+    """A (défaut) — prouvé sur un vrai siège : ids de la recherche de facettes classique, la
+    compétence par son id sous `name`. Divergence avec la référence : `name` y est le libellé."""
+    sent = _search_with_names(**OPEN_TO_WORK_QUERY)
+    assert [s["url"] for s in sent[:-1]] == [BASE + "/linkedin/search/parameters"] * 2
+    assert sent[-1]["json"] == {
+        "keywords": "data", "location": [{"id": "1001"}], "skills": [{"name": "1001"}],
+        "spotlights": ["OPEN_TO_WORK"],
+        "job_title": [{"name": "Data engineer", "preferences": "OPEN_TO_WORK"}]}
+    jsonschema.validate(sent[-1]["json"], _strict(OPS[PEOPLE]["requestBody"]))
+
+
 def test_open_to_work_skill_location_title_is_one_body_of_the_reference():
+    """B — la forme de la référence, jamais exécutée sur un vrai siège."""
     sent = _search_with_names(
-        keywords="data", skills=["Python"], location=["Paris"],
+        recruiter_lookup="recruiter", keywords="data", skills=["Python"], location=["Paris"],
         recruiter_filters={"spotlights": ["OPEN_TO_WORK"],
                            "job_title": [{"name": "Data engineer", "preferences": "OPEN_TO_WORK"}]})
     lookups = [s for s in sent if s["url"].endswith("/search/parameters")]
@@ -580,8 +600,10 @@ def test_open_to_work_skill_location_title_is_one_body_of_the_reference():
      "skills": {"include": ["Python"], "exclude": ["PHP"]}, "network_distance": [1, 2]},
     {"company": ["1441"], "location": ["105015875"], "skills": ["Python"]},
 ])
-def test_the_arguments_of_the_older_search_follow_the_reference_for_recruiter(kwargs):
-    jsonschema.validate(_search_with_names(**kwargs)[-1]["json"], _strict(OPS[PEOPLE]["requestBody"]))
+@pytest.mark.parametrize("lookup", ["classic", "recruiter"])
+def test_the_arguments_of_the_older_search_follow_the_reference_for_recruiter(kwargs, lookup):
+    jsonschema.validate(_search_with_names(recruiter_lookup=lookup, **kwargs)[-1]["json"],
+                        _strict(OPS[PEOPLE]["requestBody"]))
 
 
 def test_advanced_keywords_is_refused_for_recruiter_before_any_call():
@@ -649,6 +671,18 @@ def test_through_recruiter_a_numeric_id_that_differs_is_rejected():
         _sent(lambda c: c.get_profile("123456789", variant="linkedin_recruiter"), answer)
 
 
+@pytest.mark.parametrize("requested,variant,answer", [
+    # Familles d'id différentes : rien à comparer, le type seul est contrôlé — accepté, et voulu.
+    ("AEMAAB9z8y7", "linkedin_recruiter",
+     {"object": "UserProfile", "provider_id": "ACoAAB1x2y3", "public_identifier": "marie-dupont"}),
+    ("ACoAAB1x2y3", "linkedin_sales_navigator",
+     {"object": "UserProfile", "id": "ACwAAB1x2y3", "public_identifier": "marie-dupont"}),
+])
+def test_through_a_product_an_id_of_another_family_only_is_accepted(requested, variant, answer):
+    _, returned = _sent(lambda c: c.get_profile(requested, variant=variant), answer)
+    assert returned["public_identifier"] == "marie-dupont"
+
+
 def test_a_company_is_rejected_even_by_id_through_recruiter():
     with pytest.raises(UnipileError, match="identity_mismatch"):
         _sent(lambda c: c.get_profile("ACoAAB1x2y3", variant="linkedin_recruiter"),
@@ -659,7 +693,8 @@ def test_a_skill_given_by_bare_id_is_refused_for_recruiter():
     """La référence exige `name` (le libellé) : un id seul n'en a pas."""
     with mock.patch.object(unipile_client.requests.Session, "request") as request:
         with pytest.raises(UnipileError, match="recruiter_filters.skills"):
-            UnipileClient(api_key="k", account_id=ACCOUNT).search(api="recruiter", skills=["5678"])
+            UnipileClient(api_key="k", account_id=ACCOUNT).search(api="recruiter", skills=["5678"],
+                                                                  recruiter_lookup="recruiter")
     assert not request.called
 
 
@@ -672,7 +707,8 @@ def _search_with_matches(matches, **kwargs):
         return _Answer({"object": "LinkedinSearch", "items": [], "paging": {}})
     sent = []
     with mock.patch.object(unipile_client.requests.Session, "request", request):
-        res = UnipileClient(api_key="k", account_id=ACCOUNT).search(api="recruiter", **kwargs)
+        res = UnipileClient(api_key="k", account_id=ACCOUNT).search(
+            api="recruiter", recruiter_lookup="recruiter", **kwargs)
     return sent[0], res
 
 

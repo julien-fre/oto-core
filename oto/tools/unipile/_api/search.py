@@ -110,6 +110,7 @@ class _SearchMixin:
         industry: Optional[dict] = None,
         skills: Optional[list] = None,
         recruiter_filters: Optional[dict] = None,
+        recruiter_lookup: str = "classic",
     ) -> dict:
         """LinkedIn search. `company`/`location`/`industry`/`skills` = names (resolved
         into facets) or numeric ids; `industry`/`skills` also accept a dict
@@ -121,7 +122,18 @@ class _SearchMixin:
         OPEN_TO_WORK, `job_title` / `occupation` with their `preferences`, `seniority`,
         `years_of_experience`…), sent as given. A field also built from the arguments above
         (`location`, `current_company`, `industry`, `skills`, `network_distance`, `keywords`)
-        is refused: it is given once."""
+        is refused: it is given once.
+
+        `recruiter_lookup` (api='recruiter'): where `company`/`location`/`industry`/`skills` take their
+        ids, and the shape they are sent in.
+        - "classic" (default, A — proven on a real Recruiter seat): the classic facet lookup
+          (`resolve_facet`); `location`/`current_company` `[{id}]`, `industry` `{include, exclude}`,
+          `skills` `[{name: <id>}]` (the field is called name but carries the id).
+        - "recruiter" (B — the v2 reference's shape, not yet run on a real seat): the Recruiter
+          parameters (`recruiter_search_parameters`, source SEARCH); `skills` `[{name: <label>, id}]`;
+          a name matching several parameters is said in `warnings`."""
+        if recruiter_lookup not in ("classic", "recruiter"):
+            raise UnipileError("search: recruiter_lookup must be 'classic' or 'recruiter'.")
         prefix = _API_PREFIX.get(api, _API_PREFIX["classic"])
         api_norm = api if api in _API_PREFIX else "classic"
         cat = "companies" if category == "companies" else "people"
@@ -188,19 +200,21 @@ class _SearchMixin:
         # (v2 API contract verified live) — see `_facet_field`:
         #   classic          : flat list of ids ["123"] (inclusion only)
         #   sales_navigator  : {include:[ids], exclude:[ids]}
-        #   recruiter        : the reference's shape per filter (`_recruiter_facet_field`), names
-        #                      resolved by the Recruiter parameters
+        #   recruiter        : A (default, proven live) per facet, classic ids; B
+        #                      (`recruiter_lookup="recruiter"`) the reference's shape
         notes: list[str] = []
-        loc = self._facet_field("LOCATION", location, api_norm, notes=notes)
+        loc = self._facet_field("LOCATION", location, api_norm, notes=notes,
+                                  lookup=recruiter_lookup)
         if loc is not None:
             body["location"] = loc
         ind = self._facet_field(
-            "INDUSTRY", industry, api_norm, notes=notes,
+            "INDUSTRY", industry, api_norm, notes=notes, lookup=recruiter_lookup,
             dict_input=True,  # `industry` is a dict {include?, exclude?}
         )
         if ind is not None:
             body["industry"] = ind
-        comp = self._facet_field("COMPANY", company, api_norm, notes=notes)
+        comp = self._facet_field("COMPANY", company, api_norm, notes=notes,
+                                   lookup=recruiter_lookup)
         if comp is not None:
             # people-search: current EMPLOYER filter (`current_company`);
             # companies-search: the company filter doesn't exist (we omit it).
@@ -210,9 +224,9 @@ class _SearchMixin:
             body["network_distance"] = [int(d) for d in network_distance]
         if cat == "people":
             # `skills` = SAME per-product facet encoding as location/industry
-            # (`_facet_field`; recruiter: `[{name, id}]`, exclusion by `priority:
+            # (`_facet_field`; recruiter A `[{name: <id>}]`, B `[{name, id}]`; exclusion by `priority:
             # "DOESNT_HAVE"`). Accepts names/ids OR dict `{include?, exclude?}`.
-            sk = self._facet_field("SKILL", skills, api_norm, notes=notes,
+            sk = self._facet_field("SKILL", skills, api_norm, notes=notes, lookup=recruiter_lookup,
                                    dict_input=isinstance(skills, dict))
             if sk is not None:
                 body["skills"] = sk
@@ -232,7 +246,8 @@ class _SearchMixin:
         return res
 
     def _facet_field(self, facet_type: str, value, api: str,
-                     dict_input: bool = False, notes: Optional[list[str]] = None):
+                     dict_input: bool = False, notes: Optional[list[str]] = None,
+                     lookup: str = "classic"):
         """Encode a facet filter according to the PRODUCT (v2 contract verified live).
 
         `value` = list of names/ids (default) OR dict `{include?, exclude?}` of
@@ -240,7 +255,7 @@ class _SearchMixin:
         the body, or None if nothing. `exclude` on `classic` RAISES (the classic API has
         no exclusion — concatenating include+exclude returned the EXCLUDED ones, wrong
         silently)."""
-        if api == "recruiter":
+        if api == "recruiter" and lookup == "recruiter":
             return self._recruiter_facet_field(facet_type, value, dict_input, notes)
         if dict_input:
             inc = self._as_facet_ids(facet_type, (value or {}).get("include"))
@@ -264,6 +279,20 @@ class _SearchMixin:
             if exc:
                 out["exclude"] = exc
             return out
+        if api == "recruiter":
+            # A — the shape proven on a real Recruiter seat, per FACET:
+            #   INDUSTRY → `{include:[ids], exclude:[ids]}`; SKILL → `[{name: <id>}]` (the field is
+            #   called `name` but carries the classic facet id); LOCATION/COMPANY → `[{id}]`.
+            # Exclusion everywhere via `priority: "DOESNT_HAVE"`.
+            if facet_type == "INDUSTRY":
+                out2: dict[str, Any] = {}
+                if inc:
+                    out2["include"] = inc
+                if exc:
+                    out2["exclude"] = exc
+                return out2
+            key = "name" if facet_type == "SKILL" else "id"
+            return [{key: i} for i in inc] + [{key: i, "priority": "DOESNT_HAVE"} for i in exc]
         raise UnipileError(f"search: unknown product {api!r}.")
 
     def _recruiter_facet_field(self, facet_type: str, value, dict_input: bool,

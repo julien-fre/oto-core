@@ -78,12 +78,11 @@ describe("linkedin_unipile definitions", () => {
     }
     for (const fn of structured) {
       expect(fn.timeoutMs).toBe(60_000)
-      expect(fn.description.replace(/\s+/g, " ")).toContain(
-        fn === linkedinUnipile.searchRecruiterPeople ? "call recruiter_search_parameters first" : "call resolve_facet first")
+      expect(fn.description).toContain("call resolve_facet first")
       expect(fn.schema.dependentSchemas).toEqual({ cursor: { maxProperties: 1 } })
     }
     for (const fn of byUrl) expect(fn.timeoutMs).toBe(75_000)
-    expect(linkedinUnipile.searchRecruiterPeople.schema.properties.skills.items.required).toEqual(["name", "id"])
+    expect(linkedinUnipile.searchRecruiterPeople.schema.properties.skills.items.properties.name.pattern).toBe("^[0-9]+$")
   })
 
   it("should strip the pictures of members, companies and conversations from the earlier reads", () => {

@@ -84,25 +84,26 @@ def test_industry_recruiter_is_object():
 
 
 def test_recruiter_names_are_resolved_by_the_recruiter_parameters():
-    """A Recruiter search resolves its names by `POST /linkedin/recruiter/search/parameters`
-    (source SEARCH), the reference's source of these ids — not the classic lookup."""
+    """B (`recruiter_lookup="recruiter"`) : les noms passent par `POST /linkedin/recruiter/search/
+    parameters` (source SEARCH), la source de ces ids selon la référence. A (défaut) garde la
+    recherche de facettes classique, prouvée sur un vrai siège (tests ci-dessus)."""
     rec, lookups = [], []
-    _client(rec, lookups).search(keywords="x", api="recruiter", location=["Paris"],
+    _client(rec, lookups).search(keywords="x", api="recruiter", recruiter_lookup="recruiter",
+                                 location=["Paris"],
                                  company=["Acme"], skills=["Excel"],
                                  industry={"include": ["Tech"]})
     assert lookups == [{"source": "SEARCH", "type": t, "keywords": k} for t, k in (
         ("LOCATION", "Paris"), ("INDUSTRY", "Tech"), ("COMPANY", "Acme"), ("SKILL", "Excel"))]
 
 
-def test_skills_recruiter_name_is_the_label():
-    # recruiter skills = [{name: <libellé>, id}] (référence v2 : `name` requis, « The skill
-    # name ») ; libellé et id viennent des paramètres Recruiter. Exclusion = priority.
+def test_skills_recruiter_name_holds_id():
+    # recruiter skills = [{name: <id>}] — le champ `name` porte l'ID (vérifié live :
+    # `[{name: libellé}]` ne filtre pas ; `[{id,...}]` → 400). Exclusion = priority.
     rec = []
     _client(rec).search(keywords="x", api="recruiter",
                         skills={"include": ["Excel"], "exclude": ["VBA"]})
     assert rec[0]["json"]["skills"] == [
-        {"name": "Excel", "id": "id-Excel"},
-        {"name": "VBA", "id": "id-VBA", "priority": "DOESNT_HAVE"}]
+        {"name": "id-Excel"}, {"name": "id-VBA", "priority": "DOESNT_HAVE"}]
 
 
 # ---- account_alive --------------------------------------------------------
