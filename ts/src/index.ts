@@ -55,6 +55,7 @@ import * as pappers from "./pappers"
 import * as pastel from "./pastel"
 import * as pennylane from "./pennylane"
 import * as pennylaneFirm from "./pennylane_firm"
+import * as pharow from "./pharow"
 import * as pipecorn from "./pipecorn"
 import * as qonto from "./qonto"
 import * as salesforce from "./salesforce"
@@ -71,6 +72,8 @@ import * as typeform from "./typeform"
 import * as wttjAts from "./wttj_ats"
 import * as yousign from "./yousign"
 import * as zohoanalytics from "./zohoanalytics"
+import * as zohocrm from "./zohocrm"
+import * as zohodesk from "./zohodesk"
 import type { Connector } from "./types"
 
 export { affinity }
@@ -129,6 +132,7 @@ export { pappers }
 export { pastel }
 export { pennylane }
 export { pennylaneFirm }
+export { pharow }
 export { pipecorn }
 export { qonto }
 export { salesforce }
@@ -145,6 +149,8 @@ export { typeform }
 export { wttjAts }
 export { yousign }
 export { zohoanalytics }
+export { zohocrm }
+export { zohodesk }
 export type * from "./types"
 export * from "./adapters/index"
 
@@ -206,6 +212,7 @@ export const connectors: readonly Connector[] = [
   pastel.connector,
   pennylane.connector,
   pennylaneFirm.connector,
+  pharow.connector,
   pipecorn.connector,
   qonto.connector,
   salesforce.connector,
@@ -222,4 +229,6 @@ export const connectors: readonly Connector[] = [
   wttjAts.connector,
   yousign.connector,
   zohoanalytics.connector,
+  zohocrm.connector,
+  zohodesk.connector,
 ]

@@ -65,6 +65,7 @@ NAMES = ('affinity',
          'pastel',
          'pennylane',
          'pennylane_firm',
+         'pharow',
          'pipecorn',
          'qonto',
          'salesforce',
@@ -80,7 +81,9 @@ NAMES = ('affinity',
          'typeform',
          'wttj_ats',
          'yousign',
-         'zohoanalytics')
+         'zohoanalytics',
+         'zohocrm',
+         'zohodesk')
 
 
 def load(name: str) -> dict:
