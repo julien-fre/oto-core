@@ -767,16 +767,17 @@ DESCRIPTION = {'connector': {'name': 'linkedin_unipile',
                {'name': 'search_recruiter_people',
                 'class': 'read',
                 'description': 'Search LinkedIn members (candidates) with Recruiter, under the selected '
-                               'contract; spotlights OPEN_TO_WORK keeps the members open to work. Facets '
-                               'take ids already resolved: call resolve_facet first (LOCATION, COMPANY, '
-                               'INDUSTRY, SKILL), keep the relevant ids, then search with them; a name '
-                               'instead of an id is refused. A skill is given as {name: <SKILL id>}: the '
-                               'field is called name but carries the id, never the label; add priority '
-                               'DOESNT_HAVE to exclude it. Industries can be included or excluded; locations '
-                               'and employers are included only. Recruiter has no companies search. For the '
-                               'next page, pass back next_cursor alone, without any other argument: the '
-                               'cursor carries the whole search. In French: recherche de candidats '
-                               'recruiter, trouver des candidats linkedin.',
+                               'contract; spotlights OPEN_TO_WORK keeps the members open to work. Filters '
+                               'take the Recruiter ids: call recruiter_search_parameters first (source '
+                               'SEARCH; type LOCATION, COMPANY, INDUSTRY, SKILL), keep the relevant ids, '
+                               'then search with them; a name instead of an id is refused. A skill is given '
+                               "as {name, id}: name is the skill's label and id its id, both as "
+                               'recruiter_search_parameters returns them; add priority DOESNT_HAVE to '
+                               'exclude it. Industries can be included or excluded; locations and employers '
+                               'are included only. Recruiter has no companies search. For the next page, '
+                               'pass back next_cursor alone, without any other argument: the cursor carries '
+                               'the whole search. In French: recherche de candidats recruiter, trouver des '
+                               'candidats linkedin.',
                 'input': {'type': 'object',
                           'additionalProperties': False,
                           'properties': {'keywords': {'type': 'string',
@@ -785,36 +786,39 @@ DESCRIPTION = {'connector': {'name': 'linkedin_unipile',
                                                       'description': 'Keywords (a name, a job title…).'},
                                          'location': {'type': 'array',
                                                       'minItems': 1,
-                                                      'description': 'LOCATION facets, each by its id from '
-                                                                     'resolve_facet.',
+                                                      'description': 'Locations, each by its id from '
+                                                                     'recruiter_search_parameters (type '
+                                                                     'LOCATION).',
                                                       'items': {'type': 'object',
                                                                 'additionalProperties': False,
                                                                 'required': ['id'],
                                                                 'properties': {'id': {'type': 'string',
-                                                                                      'pattern': '^[0-9]+$'}}}},
+                                                                                      'minLength': 1}}}},
                                          'current_company': {'type': 'array',
                                                              'minItems': 1,
-                                                             'description': 'COMPANY facets of the current '
-                                                                            'employer, each by its id from '
-                                                                            'resolve_facet.',
+                                                             'description': 'Current employers, each by its '
+                                                                            'id from '
+                                                                            'recruiter_search_parameters '
+                                                                            '(type COMPANY).',
                                                              'items': {'type': 'object',
                                                                        'additionalProperties': False,
                                                                        'required': ['id'],
                                                                        'properties': {'id': {'type': 'string',
-                                                                                             'pattern': '^[0-9]+$'}}}},
+                                                                                             'minLength': 1}}}},
                                          'industry': {'type': 'object',
                                                       'additionalProperties': False,
                                                       'minProperties': 1,
-                                                      'description': 'INDUSTRY facet ids to include or '
-                                                                     'exclude, from resolve_facet.',
+                                                      'description': 'Industry ids to include or exclude, '
+                                                                     'from recruiter_search_parameters (type '
+                                                                     'INDUSTRY).',
                                                       'properties': {'include': {'type': 'array',
                                                                                  'minItems': 1,
                                                                                  'items': {'type': 'string',
-                                                                                           'pattern': '^[0-9]+$'}},
+                                                                                           'minLength': 1}},
                                                                      'exclude': {'type': 'array',
                                                                                  'minItems': 1,
                                                                                  'items': {'type': 'string',
-                                                                                           'pattern': '^[0-9]+$'}}}},
+                                                                                           'minLength': 1}}}},
                                          'network_distance': {'type': 'array',
                                                               'minItems': 1,
                                                               'uniqueItems': True,
@@ -823,21 +827,28 @@ DESCRIPTION = {'connector': {'name': 'linkedin_unipile',
                                                                              'second, 3 third and beyond.'},
                                          'skills': {'type': 'array',
                                                     'minItems': 1,
-                                                    'description': 'SKILL facets: the id from resolve_facet '
-                                                                   'in name; priority DOESNT_HAVE excludes '
-                                                                   'the skill.',
+                                                    'description': 'Skills, each by its label and id from '
+                                                                   'recruiter_search_parameters (type '
+                                                                   'SKILL); priority DOESNT_HAVE excludes '
+                                                                   'it.',
                                                     'items': {'type': 'object',
                                                               'additionalProperties': False,
-                                                              'required': ['name'],
+                                                              'required': ['name', 'id'],
                                                               'properties': {'name': {'type': 'string',
-                                                                                      'pattern': '^[0-9]+$',
+                                                                                      'minLength': 1,
                                                                                       'description': 'The '
-                                                                                                     'SKILL '
-                                                                                                     'facet '
-                                                                                                     'id '
-                                                                                                     '(not '
-                                                                                                     'its '
-                                                                                                     'label).'},
+                                                                                                     "skill's "
+                                                                                                     'label, '
+                                                                                                     'as '
+                                                                                                     'recruiter_search_parameters '
+                                                                                                     'returns '
+                                                                                                     'it.'},
+                                                                             'id': {'type': 'string',
+                                                                                    'minLength': 1,
+                                                                                    'description': 'The '
+                                                                                                   "skill's "
+                                                                                                   'id, from '
+                                                                                                   'recruiter_search_parameters.'},
                                                                              'priority': {'enum': ['DOESNT_HAVE']}}}},
                                          'spotlights': {'items': {'enum': ['OPEN_TO_WORK',
                                                                            'ACTIVE_TALENT',
@@ -1161,10 +1172,10 @@ DESCRIPTION = {'connector': {'name': 'linkedin_unipile',
                 'examples': [{'title': 'Candidates with a skill in a city',
                               'input': {'keywords': 'data engineer',
                                         'location': [{'id': '105015875'}],
-                                        'skills': [{'name': '1234'}]}},
+                                        'skills': [{'name': 'Python', 'id': '1234'}]}},
                              {'title': 'Excluding a skill and an industry',
-                              'input': {'skills': [{'name': '1234'},
-                                                   {'name': '5678', 'priority': 'DOESNT_HAVE'}],
+                              'input': {'skills': [{'name': 'Python', 'id': '1234'},
+                                                   {'name': 'PHP', 'id': '5678', 'priority': 'DOESNT_HAVE'}],
                                         'industry': {'exclude': ['4']}}},
                              {'title': 'Open to work candidates for a job title',
                               'input': {'location': [{'id': '105015875'}],

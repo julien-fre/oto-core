@@ -94,14 +94,15 @@ def test_recruiter_names_are_resolved_by_the_recruiter_parameters():
         ("LOCATION", "Paris"), ("INDUSTRY", "Tech"), ("COMPANY", "Acme"), ("SKILL", "Excel"))]
 
 
-def test_skills_recruiter_name_holds_id():
-    # recruiter skills = [{name: <id>}] — le champ `name` porte l'ID (vérifié live :
-    # `[{name: libellé}]` ne filtre pas ; `[{id,...}]` → 400). Exclusion = priority.
+def test_skills_recruiter_name_is_the_label():
+    # recruiter skills = [{name: <libellé>, id}] (référence v2 : `name` requis, « The skill
+    # name ») ; libellé et id viennent des paramètres Recruiter. Exclusion = priority.
     rec = []
     _client(rec).search(keywords="x", api="recruiter",
                         skills={"include": ["Excel"], "exclude": ["VBA"]})
     assert rec[0]["json"]["skills"] == [
-        {"name": "id-Excel"}, {"name": "id-VBA", "priority": "DOESNT_HAVE"}]
+        {"name": "Excel", "id": "id-Excel"},
+        {"name": "VBA", "id": "id-VBA", "priority": "DOESNT_HAVE"}]
 
 
 # ---- account_alive --------------------------------------------------------

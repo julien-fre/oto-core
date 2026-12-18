@@ -50,10 +50,13 @@ class _SearchMixin:
         return [{"id": it.get("id"),
                  "name": it.get("name") or it.get("title")} for it in items]
 
-    def _recruiter_facets(self, facet_type: str, values: Optional[list[str]]) -> list[dict]:
+    def _recruiter_facets(self, facet_type: str, values: Optional[list[str]],
+                          notes: Optional[list[str]] = None) -> list[dict]:
         """Recruiter filter values as `{id, name?}`: a numeric id passes as is, a name is resolved by the
         Recruiter parameters (`POST /linkedin/recruiter/search/parameters`, source SEARCH), the reference's
-        source of these ids, which also gives the label (`name`) some filters require."""
+        source of these ids, which also gives the label (`name`). Several matches: the one whose label IS
+        the name, else the first — and `notes` says which was kept and lists the others with their ids,
+        so the caller can pass the one meant."""
         out: list[dict] = []
         for v in values or []:
             v = str(v).strip()
@@ -61,10 +64,19 @@ class _SearchMixin:
                 out.append({"id": v})
                 continue
             found = (self.recruiter_search_parameters(facet_type, "SEARCH", keywords=v) or {})
-            items = found.get("items") or found.get("data") or []
+            items = [it for it in (found.get("items") or found.get("data") or []) if it.get("id")]
             if not items:
                 raise UnipileError(f"Recruiter filter {facet_type} not found for: {v!r}")
-            out.append({"id": str(items[0]["id"]), "name": items[0].get("name")})
+            exact = [it for it in items if str(it.get("name") or "").casefold() == v.casefold()]
+            chosen = exact[0] if len(exact) == 1 else items[0]
+            if len(items) > 1 and len(exact) != 1 and notes is not None:
+                others = [it for it in items if it is not chosen][:5]
+                notes.append(
+                    f"{facet_type.lower()} {v!r}: {len(items)} Recruiter filters match; kept "
+                    f"{chosen.get('name')!r} (id {chosen['id']}). Others: "
+                    + ", ".join(f"{it.get('name')!r} (id {it['id']})" for it in others)
+                    + " — pass the id of the one meant.")
+            out.append({"id": str(chosen["id"]), "name": chosen.get("name")})
         return out
 
     def _as_facet_ids(self, facet_type: str, values: Optional[list[str]]) -> list[str]:
@@ -178,16 +190,17 @@ class _SearchMixin:
         #   sales_navigator  : {include:[ids], exclude:[ids]}
         #   recruiter        : the reference's shape per filter (`_recruiter_facet_field`), names
         #                      resolved by the Recruiter parameters
-        loc = self._facet_field("LOCATION", location, api_norm)
+        notes: list[str] = []
+        loc = self._facet_field("LOCATION", location, api_norm, notes=notes)
         if loc is not None:
             body["location"] = loc
         ind = self._facet_field(
-            "INDUSTRY", industry, api_norm,
+            "INDUSTRY", industry, api_norm, notes=notes,
             dict_input=True,  # `industry` is a dict {include?, exclude?}
         )
         if ind is not None:
             body["industry"] = ind
-        comp = self._facet_field("COMPANY", company, api_norm)
+        comp = self._facet_field("COMPANY", company, api_norm, notes=notes)
         if comp is not None:
             # people-search: current EMPLOYER filter (`current_company`);
             # companies-search: the company filter doesn't exist (we omit it).
@@ -197,9 +210,9 @@ class _SearchMixin:
             body["network_distance"] = [int(d) for d in network_distance]
         if cat == "people":
             # `skills` = SAME per-product facet encoding as location/industry
-            # (`_facet_field`; recruiter: `[{name: <id>}]`, exclusion by `priority:
+            # (`_facet_field`; recruiter: `[{name, id}]`, exclusion by `priority:
             # "DOESNT_HAVE"`). Accepts names/ids OR dict `{include?, exclude?}`.
-            sk = self._facet_field("SKILL", skills, api_norm,
+            sk = self._facet_field("SKILL", skills, api_norm, notes=notes,
                                    dict_input=isinstance(skills, dict))
             if sk is not None:
                 body["skills"] = sk
@@ -209,13 +222,17 @@ class _SearchMixin:
                 f"search: {', '.join(twice)} given both as an argument and in "
                 "recruiter_filters: give it once.")
         body.update(extra)
-        return without_open_addresses(function, self._norm(self._request(
+        res = without_open_addresses(function, self._norm(self._request(
             "POST", self._acct(path), params=params, json=body,
             timeout=_SCRAPE_TIMEOUT,
         )), listed=True)
+        if notes and isinstance(res, dict):
+            # A name matched several Recruiter filters: which one was kept, and the others.
+            res["warnings"] = [*(res.get("warnings") or []), *notes]
+        return res
 
     def _facet_field(self, facet_type: str, value, api: str,
-                     dict_input: bool = False):
+                     dict_input: bool = False, notes: Optional[list[str]] = None):
         """Encode a facet filter according to the PRODUCT (v2 contract verified live).
 
         `value` = list of names/ids (default) OR dict `{include?, exclude?}` of
@@ -224,7 +241,7 @@ class _SearchMixin:
         no exclusion — concatenating include+exclude returned the EXCLUDED ones, wrong
         silently)."""
         if api == "recruiter":
-            return self._recruiter_facet_field(facet_type, value, dict_input)
+            return self._recruiter_facet_field(facet_type, value, dict_input, notes)
         if dict_input:
             inc = self._as_facet_ids(facet_type, (value or {}).get("include"))
             exc = self._as_facet_ids(facet_type, (value or {}).get("exclude"))
@@ -249,15 +266,18 @@ class _SearchMixin:
             return out
         raise UnipileError(f"search: unknown product {api!r}.")
 
-    def _recruiter_facet_field(self, facet_type: str, value, dict_input: bool):
-        """A Recruiter filter (`performRecruiterPeopleSearch`), names resolved by the Recruiter parameters:
-        `industry` `{include, exclude}` of ids; `location` and `current_company` `[{id}]`; `skills` `[{name: <id>}]`,
-        the shape this client sends (`tests/test_unipile_facets_products.py`). Exclusion: `priority: "DOESNT_HAVE"`."""
+    def _recruiter_facet_field(self, facet_type: str, value, dict_input: bool,
+                               notes: Optional[list[str]] = None):
+        """A Recruiter filter, in the shape of `performRecruiterPeopleSearch`, names resolved by the Recruiter
+        parameters: `industry` `{include, exclude}` of ids; `location` and `current_company` `[{id}]`;
+        `skills` `[{name, id}]` — `name` (required) is the skill's label, as the parameters return it, so a
+        skill is given by NAME (a bare id has no label: refused, pointing to `recruiter_filters.skills`).
+        Exclusion: `priority: "DOESNT_HAVE"`."""
         if dict_input:
-            inc = self._recruiter_facets(facet_type, (value or {}).get("include"))
-            exc = self._recruiter_facets(facet_type, (value or {}).get("exclude"))
+            inc = self._recruiter_facets(facet_type, (value or {}).get("include"), notes)
+            exc = self._recruiter_facets(facet_type, (value or {}).get("exclude"), notes)
         else:
-            inc, exc = self._recruiter_facets(facet_type, value), []
+            inc, exc = self._recruiter_facets(facet_type, value, notes), []
         if not inc and not exc:
             return None
         if facet_type == "INDUSTRY":
@@ -267,6 +287,16 @@ class _SearchMixin:
             if exc:
                 out["exclude"] = [f["id"] for f in exc]
             return out
-        key = "name" if facet_type == "SKILL" else "id"
-        return ([{key: f["id"]} for f in inc]
-                + [{key: f["id"], "priority": "DOESNT_HAVE"} for f in exc])
+        if facet_type != "SKILL":
+            return [{"id": f["id"]} for f in inc] + [
+                {"id": f["id"], "priority": "DOESNT_HAVE"} for f in exc]
+        bare = [f["id"] for f in inc + exc if not f.get("name")]
+        if bare:
+            raise UnipileError(
+                f"search: skill id(s) {', '.join(bare)} without a name: the Recruiter search takes a skill "
+                "by its name (`name` required). Pass the skill's name, or "
+                "recruiter_filters.skills [{name, id}].")
+
+        def one(f: dict) -> dict:
+            return {"name": f["name"], "id": f["id"]}
+        return [one(f) for f in inc] + [{**one(f), "priority": "DOESNT_HAVE"} for f in exc]

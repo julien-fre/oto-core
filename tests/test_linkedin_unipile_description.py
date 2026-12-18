@@ -126,7 +126,8 @@ SEARCH_EVERY = {
     "search_recruiter_people": {"keywords": "data engineer", "location": [{"id": "105015875"}],
                                 "current_company": [{"id": "1441"}], "industry": {"include": ["4"]},
                                 "network_distance": [1, 3],
-                                "skills": [{"name": "1234"}, {"name": "5678", "priority": "DOESNT_HAVE"}],
+                                "skills": [{"name": "Python", "id": "1234"},
+                                           {"name": "PHP", "id": "5678", "priority": "DOESNT_HAVE"}],
                                 **RECRUITER_EVERY},
     "search_by_url": {"url": "https://www.linkedin.com/search/results/people/?keywords=x"},
     "search_sales_navigator_by_url": {"url": "https://www.linkedin.com/sales/search/people?query=x"},
@@ -195,7 +196,8 @@ def _search_arguments(name: str, arguments: dict) -> dict:
             out["location" if argument == "location" else "company"] = _facet_ids(value, product)
         elif argument == "industry":
             out["industry"] = {"include": value} if product == "classic" else value
-        elif product == "recruiter" and argument in RECRUITER_EVERY:
+        elif product == "recruiter" and (argument in RECRUITER_EVERY or argument == "skills"):
+            # skills: {name, id} des paramètres Recruiter, passés tels quels (recruiter_filters).
             out.setdefault("recruiter_filters", {})[argument] = value
         elif argument == "skills":
             out["skills"] = {"include": [s["name"] for s in value if "priority" not in s],
@@ -351,6 +353,12 @@ def test_a_search_takes_resolved_ids_and_says_so_first():
     functions = _functions()
     for name in STRUCTURED:
         function = functions[name]
+        if STRUCTURED[name][0] == "recruiter":
+            # Les ids Recruiter viennent des paramètres Recruiter ; la référence n'en donne pas le
+            # format (« The identifier of the search parameter », une chaîne) : pas de motif.
+            assert "call recruiter_search_parameters first" in " ".join(
+                function["description"].split())[:250], name
+            continue
         assert "call resolve_facet first" in function["description"][:200], name
         facets = [a for a in ("location", "industry") if a in function["input"]["properties"]]
         for argument in facets:

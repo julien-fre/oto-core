@@ -56,6 +56,15 @@ def _member_path_segment(identifier: str) -> str:
 _MEMBER_ID = re.compile(r"(ACo|AE)[A-Za-z0-9_-]*[A-Z][A-Za-z0-9_-]*|[0-9]+")
 
 
+def _id_format(identifier: str) -> str:
+    """The family of a member id, to compare like with like: provider id (`ACoA…`), product id
+    (`AE…`), numeric — or "" for anything else (a slug)."""
+    if not _MEMBER_ID.fullmatch(identifier):
+        return ""
+    return "num" if identifier.isdigit() else identifier[:3].lower() if identifier.startswith(
+        "ACo") else "ae"
+
+
 def _comparable(identifier: Any) -> str:
     """Identifier reduced for the identity guard: slug of an address, percent
     escapes decoded, Unicode NFC, case-folded, no trailing slash."""
@@ -81,26 +90,28 @@ class _ProfilesMixin:
         another `id` for the same member), and the forms of one slug: a profile
         address, percent-encoded or not, any case (see `_comparable`),
         with or without its accents (a slug read under its accent-free form).
-        `ids_may_differ`: the answer may name the member by another id than the one
-        requested (a product's view of a profile requested by id): only the type is checked."""
+        `ids_may_differ`: the answer may name the member by ids of another family than the one
+        requested (a product's view of a profile requested by id). One of its ids equal to the
+        request: accepted. An id of the SAME family as the request that differs: another member,
+        rejected. No id of that family: only the type can be checked."""
         if not isinstance(resp, dict):
             return False
         obj = resp.get("object")
         if obj and expect_object and obj != expect_object:
             return False  # e.g. requested UserProfile, received CompanyProfile (#148/#149)
-        if ids_may_differ:
-            return True
         req = _comparable(requested)
         specifics = resp.get("specifics") if isinstance(resp.get("specifics"), dict) else {}
-        cands = {
-            _comparable(resp.get(k, ""))
-            for k in ("public_identifier", "id", "provider_id", "member_urn")
-        } | {_comparable(specifics.get("member_id") or "")}
-        if not any(cands):
+        raw = [str(resp.get(k) or "") for k in ("public_identifier", "id", "provider_id",
+                                                 "member_urn")] + [str(specifics.get("member_id") or "")]
+        cands = {_comparable(c) for c in raw} - {""}
+        if not cands:
             return True  # no id to compare → let it through
-        if req in cands:
+        if req in cands or _without_accents(req) in {_without_accents(c) for c in cands}:
             return True
-        return _without_accents(req) in {_without_accents(c) for c in cands}
+        if not ids_may_differ:
+            return False
+        famille = _id_format(_member_slug(requested).strip())
+        return bool(famille) and not any(_id_format(c.strip()) == famille for c in raw if c)
 
     def get_profile(self, identifier: str, sections: str = "*",
                     variant: Optional[str] = None) -> dict:
