@@ -41,3 +41,26 @@ def test_une_redirection_est_refusee_jamais_suivie(monkeypatch):
     assert e.value.location == "https://ailleurs.test/v1/x"
     assert "SECRET" not in str(e.value)
     assert len(vus) == 1
+
+
+@pytest.mark.parametrize("model,cost", [
+    ("claude-opus-5-6", 24.0), ("claude-sonnet-5-6", 12.0), ("claude-haiku-5-5", 0.60),
+    ("claude-sonnet-5", 12.0), ("claude-opus-4-6", 30.0), ("claude-haiku-4-5-20251001", 6.0),
+    ("claude-sonnet-4-20250514", 18.0), ("claude-3-opus-20240229", 90.0),
+    ("claude-opus-9", 24.0), ("inconnu", 12.0)])
+def test_tarif_d_un_million_de_jetons_dans_chaque_sens(model, cost):
+    """Dernier modèle, ancien, daté ou inconnu (le dernier de sa famille, sinon Sonnet)."""
+    assert mod._estimate_cost(model, 1_000_000, 1_000_000) == pytest.approx(cost)
+
+
+def test_lecture_de_cache_au_tarif_du_modele():
+    assert mod._estimate_cost("claude-opus-5-6", 0, 0, 1_000_000) == pytest.approx(0.20)
+    assert mod._estimate_cost("claude-sonnet-5-6", 0, 0, 1_000_000) == pytest.approx(0.10)
+    assert mod._estimate_cost("claude-opus-5", 0, 0, 1_000_000) == pytest.approx(0.50)
+
+
+def test_prompt_long_se_declare_et_ne_touche_que_haiku_5_5():
+    cost = mod.AnthropicAdminClient.estimate_cost
+    assert cost("claude-haiku-5-5", 1_000_000, 1_000_000, long_prompt=True) == pytest.approx(3.0)
+    assert cost("claude-haiku-5-5", 0, 0, 1_000_000, long_prompt=True) == pytest.approx(0.05)
+    assert cost("claude-opus-5-6", 1_000_000, 0, long_prompt=True) == pytest.approx(4.0)
