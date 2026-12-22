@@ -21,6 +21,7 @@ import * as fod from "./fod"
 import * as folk from "./folk"
 import * as fullenrich from "./fullenrich"
 import * as gmail from "./gmail"
+import * as gocardless from "./gocardless"
 import * as googleCalendar from "./google_calendar"
 import * as googleDocs from "./google_docs"
 import * as googleDrive from "./google_drive"
@@ -40,6 +41,7 @@ import * as linear from "./linear"
 import * as linkedinUnipile from "./linkedin_unipile"
 import * as mailpool from "./mailpool"
 import * as malibou from "./malibou"
+import * as mento from "./mento"
 import * as metaAds from "./meta_ads"
 import * as metricool from "./metricool"
 import * as microsoft from "./microsoft"
@@ -64,6 +66,7 @@ import * as seranking from "./seranking"
 import * as serper from "./serper"
 import * as sirene from "./sirene"
 import * as sivan from "./sivan"
+import * as skipcall from "./skipcall"
 import * as slack from "./slack"
 import * as slackUser from "./slack_user"
 import * as threecx from "./threecx"
@@ -97,6 +100,7 @@ export { fod }
 export { folk }
 export { fullenrich }
 export { gmail }
+export { gocardless }
 export { googleCalendar }
 export { googleDocs }
 export { googleDrive }
@@ -116,6 +120,7 @@ export { linear }
 export { linkedinUnipile }
 export { mailpool }
 export { malibou }
+export { mento }
 export { metaAds }
 export { metricool }
 export { microsoft }
@@ -140,6 +145,7 @@ export { seranking }
 export { serper }
 export { sirene }
 export { sivan }
+export { skipcall }
 export { slack }
 export { slackUser }
 export { threecx }
@@ -176,6 +182,7 @@ export const connectors: readonly Connector[] = [
   folk.connector,
   fullenrich.connector,
   gmail.connector,
+  gocardless.connector,
   googleCalendar.connector,
   googleDocs.connector,
   googleDrive.connector,
@@ -195,6 +202,7 @@ export const connectors: readonly Connector[] = [
   linkedinUnipile.connector,
   mailpool.connector,
   malibou.connector,
+  mento.connector,
   metaAds.connector,
   metricool.connector,
   microsoft.connector,
@@ -219,6 +227,7 @@ export const connectors: readonly Connector[] = [
   serper.connector,
   sirene.connector,
   sivan.connector,
+  skipcall.connector,
   slack.connector,
   slackUser.connector,
   threecx.connector,

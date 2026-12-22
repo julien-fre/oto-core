@@ -37,8 +37,9 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `fillout` | Fillout | 1.0.1 | clé | non | 8 | 4 | 1 | 3 | oui | 8 | non | 0 |
 | `fod` | France Open Data | 3.1.0 | clé ou connexion d'une personne (OAuth) | oui | 105 | 105 | 0 | 0 | oui | 105 | non | 0 |
 | `folk` | folk | 1.0.2 | clé | non | 62 | 23 | 21 | 18 | oui | 62 | non | 0 |
-| `fullenrich` | FullEnrich | 1.0.1 | clé | oui | 2 | 1 | 1 | 0 | non | 1 | non | 0 |
+| `fullenrich` | FullEnrich | 2.0.0 | clé | non | 2 | 1 | 1 | 0 | non | 1 | non | 0 |
 | `gmail` | Gmail | 2.1.3 | connexion d'une personne (OAuth) | non | 15 | 8 | 4 | 3 | non | 15 | oui | 0 |
+| `gocardless` | GoCardless | 1.0.0 | clé | non | 9 | 9 | 0 | 0 | oui | 0 | non | 0 |
 | `google_calendar` | Google Calendar | 1.0.3 | connexion d'une personne (OAuth) | non | 7 | 4 | 0 | 3 | non | 7 | oui | 0 |
 | `google_docs` | Google Docs | 1.0.2 | connexion d'une personne (OAuth) | non | 5 | 1 | 3 | 1 | non | 5 | oui | 0 |
 | `google_drive` | Google Drive | 1.4.3 | connexion d'une personne (OAuth) | non | 18 | 8 | 5 | 5 | non | 18 | oui | 0 |
@@ -49,7 +50,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `heyreach` | HeyReach | 1.0.2 | clé | non | 32 | 20 | 4 | 8 | oui | 0 | non | 0 |
 | `higgsfield` | Higgsfield | 1.1.4 | clé | non | 5 | 2 | 2 | 1 | oui | 5 | non | 0 |
 | `hubspot` | HubSpot | 1.0.3 | clé | non | 25 | 13 | 7 | 5 | non | 25 | non | 0 |
-| `hunter` | Hunter.io | 1.0.2 | clé | oui | 4 | 1 | 3 | 0 | oui, avec solde | 3 | non | 0 |
+| `hunter` | Hunter.io | 2.0.0 | clé | non | 4 | 1 | 3 | 0 | oui, avec solde | 3 | non | 0 |
 | `instantly` | Instantly | 1.1.1 | clé | non | 36 | 21 | 6 | 9 | oui | 0 | non | 0 |
 | `jefacture` | jefacture.com | 1.0.1 | connexion d'une personne (OAuth) | non | 11 | 11 | 0 | 0 | non | 11 | non | 0 |
 | `klaviyo` | Klaviyo | 1.0.1 | clé | non | 25 | 19 | 2 | 4 | oui | 25 | non | 0 |
@@ -58,6 +59,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `linkedin_unipile` | LinkedIn (Unipile) | 1.7.0 | clé de l'hôte | oui | 54 | 37 | 9 | 8 | oui | 0 | non | 0 |
 | `mailpool` | Mailpool | 2.0.1 | clé | non | 22 | 16 | 6 | 0 | non | 22 | non | 0 |
 | `malibou` | Malibou | 1.0.1 | clé | non | 4 | 4 | 0 | 0 | oui | 4 | non | 0 |
+| `mento` | mento | 1.0.0 | connexion d'une personne (OAuth) | non | 5 | 5 | 0 | 0 | oui | 0 | non | 0 |
 | `meta_ads` | Meta Ads | 1.1.1 | clé | non | 8 | 8 | 0 | 0 | non | 0 | non | 0 |
 | `metricool` | Metricool | 1.0.0 | clé | non | 13 | 9 | 1 | 3 | oui | 13 | non | 0 |
 | `microsoft` | Microsoft 365 (SharePoint, OneDrive) | 3.2.3 | connexion d'une personne (OAuth) | non | 13 | 13 | 0 | 0 | non | 13 | oui | 0 |
@@ -82,6 +84,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `serper` | Serper | 1.1.1 | clé | oui | 12 | 12 | 0 | 0 | non | 12 | non | 0 |
 | `sirene` | INSEE Sirene | 1.0.1 | clé | oui | 3 | 3 | 0 | 0 | oui | 0 | non | 0 |
 | `sivan` | Sivan | 1.1.1 | clé | non | 7 | 7 | 0 | 0 | oui | 7 | non | 0 |
+| `skipcall` | Skipcall | 1.0.0 | clé | non | 44 | 27 | 14 | 3 | oui | 0 | non | 0 |
 | `slack` | Slack | 2.0.1 | clé ou connexion d'une personne (OAuth) | non | 24 | 10 | 6 | 8 | oui | 24 | non | 0 |
 | `slack_user` | Slack (personal token) | 2.0.1 | clé ou connexion d'une personne (OAuth) | non | 19 | 6 | 6 | 7 | oui | 19 | non | 0 |
 | `threecx` | 3CX | 2.0.0 | application du client (OAuth entre machines) | non | 2 | 2 | 0 | 0 | non | 2 | non | 0 |
@@ -91,15 +94,15 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `zohoanalytics` | Zoho Analytics | 1.0.1 | application du client (OAuth entre machines) | non | 4 | 4 | 0 | 0 | oui | 0 | non | 0 |
 | `zohocrm` | Zoho CRM | 1.0.0 | application du client (OAuth entre machines) | non | 10 | 7 | 3 | 0 | oui | 0 | non | 0 |
 | `zohodesk` | Zoho Desk | 1.0.0 | application du client (OAuth entre machines) | non | 21 | 17 | 4 | 0 | oui | 0 | non | 0 |
-| **total : 74** |  |  |  |  | 1753 | 1107 | 397 | 249 |  | 1154 |  | 0 |
+| **total : 77** |  |  |  |  | 1811 | 1148 | 411 | 252 |  | 1154 |  | 0 |
 
 ## Par type
 
 | type | connecteurs | fonctions |
 | --- | ---: | ---: |
-| connexion d'une personne (OAuth) | 13 | 241 |
+| connexion d'une personne (OAuth) | 14 | 246 |
 | application du client (OAuth entre machines) | 6 | 45 |
 | compte de service (assertion signée) | 1 | 6 |
 | clé de l'hôte | 2 | 55 |
 | sans clé | 0 | 0 |
-| clé | 56 | 1560 |
+| clé | 58 | 1613 |
