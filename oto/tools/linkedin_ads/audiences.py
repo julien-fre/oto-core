@@ -41,7 +41,9 @@ from ..http.client import refuse_redirect
 from .client import (API_BASE, HTTP_TIMEOUT, SERVICE, LinkedInAdsClient,
                      dmp_segment_id, urn)
 
-#: Elements per BATCH_CREATE call (LinkedIn's cap).
+#: Elements per BATCH_CREATE call (LinkedIn's cap): "up to 5000 users" / "up to 5000
+#: companies in a single batch request" — learn.microsoft.com, Matched Audiences,
+#: create-and-manage-segment-users / -companies (li-lms-2026-11, checked 22/12/2026).
 MAX_BATCH = 5000
 SEGMENT_TYPES = ("USER", "COMPANY")
 #: LinkedIn's `sourcePlatform` for a streaming segment, by who pushes: an advertiser
