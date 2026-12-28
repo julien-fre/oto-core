@@ -80,6 +80,7 @@ function request(call: Json): Json {
     method: call.method,
     path: call.path,
     pathParams: pathParams(call.path),
+    ...("path_slashes" in call ? { pathSlashes: copy(call.path_slashes) } : {}),
     query: copy(call.query || {}),
     body: copy(call.body || {}),
     headers: copy(call.headers || {}),
@@ -108,7 +109,7 @@ function outputFile(file: Json): Json {
   if (file.from === "url" || "auth" in file) out.auth = file.auth ?? "none"
   if ("types" in file) out.types = copy(file.types)
   out.name = pick(file.name, ["header", "path", "template"])
-  out.maxBytes = file.max_bytes ?? (file.from === "json" ? JSON_MAX_BYTES : DEFAULT_MAX_BYTES)
+  out.maxBytes = file.max_bytes ?? (file.from === "json" || file.from === "text" ? JSON_MAX_BYTES : DEFAULT_MAX_BYTES)
   return out
 }
 
@@ -122,6 +123,13 @@ function cost(declared: Json): Json {
   const out = pick(declared, ["per", "quantity", "items", "times"])
   if ("weights" in declared) out.weights = { field: declared.weights.field, values: copy(declared.weights.values) }
   if ("unit" in declared) out.unit = declared.unit
+  if ("settle" in declared) out.settle = pick(declared.settle, ["path", "scale"])
+  if ("units" in declared) out.units = declared.units.map(costUnit)
+  return out
+}
+
+function costUnit(declared: Json): Json {
+  const out: Json = { unit: declared.unit, worst: copy(declared.worst) }
   if ("settle" in declared) out.settle = pick(declared.settle, ["path", "scale"])
   return out
 }

@@ -3,6 +3,8 @@ comes from a setting.
 
 `base_url` is a template (a fixed address included) whose `{name}` are settings of the connector; `base_urls` gives
 one address per value of a `choice` setting; `token_url` and `token_urls` of a token exchange read the same way. A
+header of the connector (`connector.headers`) may cite a `choice` or `text` setting the same way (`header_value`): its
+value holds only letters, digits, `-` and `_`, so it never breaks a header. A
 `url` or `text` setting brings its host from what an administrator typed: the address is then guarded at each request
 (`guard`), https only, never a private, loopback, link-local or reserved host, no redirect followed (the transport
 follows none). A `choice` setting only picks among declared values.
@@ -19,7 +21,7 @@ from oto.tools.common.url_guard import assert_public_https_url
 from .errors import AccountSettingError, AddressRefused
 
 #: What a `text` or `choice` value may hold to enter an address: letters, digits, `-` and `_`.
-SUBSTITUTABLE = re.compile(r"^[A-Za-z0-9_-]+$")
+SUBSTITUTABLE = re.compile(r"[A-Za-z0-9_-]+")
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 #: At most, in characters, a setting value.
 SETTING_VALUE_MAX = 2000
@@ -54,7 +56,7 @@ def _value_problem(setting: dict, value: object) -> Optional[str]:
         return f"is longer than {SETTING_VALUE_MAX} characters"
     if setting["type"] == "url":
         return _https_problem(value)
-    if not SUBSTITUTABLE.match(value):
+    if not SUBSTITUTABLE.fullmatch(value):
         return "may only hold letters, digits, - and _"
     if setting["type"] == "choice":
         return None if value in setting["choices"] else f"must be one of {', '.join(setting['choices'])}"
@@ -109,11 +111,32 @@ def resolve(spec: AddressSpec, settings: Mapping[str, str], connector: dict) -> 
     return Address(url=PLACEHOLDER.sub(substitute, spec), guarded=guarded)
 
 
+def header_value(template: str, settings: Mapping[str, str], connector: dict) -> str:
+    """A header of the connector resolved on the settings of the account (already checked by `account_settings`): each
+    `{name}` is a `choice` or `text` setting; a `url` setting or an undeclared name is refused (the fabrique refuses
+    them before, rule 6: the contrary is a description the engine will not send)."""
+    types = {setting["name"]: setting["type"] for setting in connector.get("settings", [])}
+
+    def substitute(match: re.Match) -> str:
+        name = match.group(1)
+        if types.get(name) not in ("choice", "text"):
+            raise AccountSettingError(name, "is cited by a connector header but is not a choice or text setting")
+        return settings[name]
+
+    return PLACEHOLDER.sub(substitute, template)
+
+
 def guard(url: str) -> None:
     """`AddressRefused` unless `url` is https and its host resolves to public addresses only. Called before each
     request to a guarded address; the address is never in the message."""
     try:
         assert_public_https_url(url)
     except ValueError:
-        raise AddressRefused("The address of this account is not a public https address: refused. Ask whoever "
-                             "manages the account to fix its settings.") from None
+        raise refused() from None
+
+
+def refused() -> AddressRefused:
+    """The refusal of an address that is not public https, before the request (`guard`) or at the connection (the
+    pinned transport); the address is never in the message."""
+    return AddressRefused("The address of this account is not a public https address: refused. Ask whoever "
+                          "manages the account to fix its settings.")

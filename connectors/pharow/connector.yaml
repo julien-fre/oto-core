@@ -1,0 +1,464 @@
+# yaml-language-server: $schema=../connector.schema.json
+# Pharow API v1 (reference https://docs.pharow.com, OpenAPI https://docs.pharow.com/openapi.json, version 1.0.0,
+# read on 2026-12-16). No Python client: this description is the only source.
+#
+# Pharow is a French B2B prospecting database: companies (SIREN, activity, size, growth signals, technologies) and the
+# people in post there, with their professional email and mobile phone on demand.
+#
+# Qualification sheet (docs/conception/concevoir-un-connecteur.md, step 1).
+# - Who holds the access: the customer's Pharow account (its key and its credits), held by the organization or a
+#   person; never the platform. modes: byo_user, byo_org.
+# - Authentication: Authorization: Bearer <API key>. The API is included in every Pharow plan, trial included. The key
+#   is made in Pharow, Integrations page, API section, "Generate my API key"; it is shown once, and generating it
+#   creates an API user in the account (https://docs.pharow.com, section "Authentification", read on 2026-12-16; the
+#   OpenAPI itself does not say it).
+# - What a key allows: the reference names no scope; a key reads and spends credits.
+# - Cost, in Pharow credits (cost badges of the reference): lookup_company and lookup_position 0.1 credit per result
+#   returned; search_positions_in_company 0.5 per result; start_company_enrichment 1 per company;
+#   start_position_enrichment 1 per person, plus 0.2 per email found and 5 per mobile phone found (only when
+#   search_email / search_phone are asked). Nothing is charged for a record already in one of the account's lists, nor
+#   for an email or phone not found or found before. The balance is read for free: the probe carries it. Every call
+#   that spends credits on a company or a person is an act (class write), as the format says; the balance and the
+#   two collects are free reads.
+# - What engages: nothing leaves towards a third party. The enrichments add their records to a monthly list in the
+#   customer's Pharow application ("YYYY-MM - API Company Enrich", "YYYY-MM - API Position Enrich").
+# - What an agent must not see: nothing; no answer carries a secret or a signed address.
+# - Limits: 5 requests per second and 60 per minute over all routes. Declared: 4 requests every 5 seconds (48 a
+#   minute, 4 in a second at most), under both. A 429 gives its delay in the body only (retry_after_seconds, no
+#   Retry-After header): the engine, which reads the header, replays after its default wait, and the delay does not
+#   reach the agent; the 429 message says to wait about a minute. The enrichments are jobs in two steps, batches of 10 at most.
+# - Address: one, https://api.pharow.com.
+# - Owner of the access: a commercial product sold to many companies. Allowed here.
+#
+# Covered: the eight routes of the public API, all of them. Find a company (lookup_company) by SIREN or SIRET, website,
+# LinkedIn page or name; list the people in post inside it (search_positions_in_company), filtered by seniority,
+# department, sub-department or job-title keywords; find a person (lookup_position) by LinkedIn profile, or by name
+# with a company identifier; enrich companies and people in batches of ten (start_company_enrichment,
+# start_position_enrichment), read back with get_company_enrichment and get_position_enrichment; read the credit
+# balance (get_credits). The API has no criteria-based company search (sector, region, size).
+#
+# Not declared, because the format or its oto 1 host cannot say it:
+# - async: the enrichments are jobs (202 {data: {enrichment_uuid}}) read back by their uuid; the GET answers 202
+#   {status: pending, retry_after_seconds} until the batch is done, then 200 {status: completed|failed, data, meta}.
+#   oto 1's generic reader refuses `async` at mount, so the start and the collect are two plain functions, and their
+#   descriptions say how to chain them.
+# - the price in credits: fractional (0.1, 0.2, 0.5) and in three parts for a person; the declared cost counts the
+#   requests, or the companies and people sent to a batch. The real credits consumed are in meta.credits of each
+#   answer (consumed, remaining; reserved for a batch start).
+# - pagination: page and per_page travel in the body of the lookups and the search (per_page at most 50, page at most
+#   20, only the page read is charged). A batch's results are read 10 per page, the API's default and maximum (the
+#   start's per_page, which could only shrink the pages, is not described), with page in the query. Every answer
+#   carries meta.pagination {page, per_page, total, total_pages}; the agent passes page itself.
+#
+# Output: the lists keep their envelope (data, meta with pagination and credits). Removed before the agent: a
+# company's legal object clause (company_legal_description, long; the activity and the LinkedIn and website
+# descriptions stay) and the matches with the customer's CRM integrations (company_ and position_integration_matches).
+# A person enrichment's results keep the per-provider detail of the email and phone searches (position_emails,
+# position_mobile_phones): the flat position_email and position_mobile_phone hold one value only (the last valid
+# email, the last phone found), and the credits paid for the others would be lost.
+#
+# Personal data (personal: true): a person's LinkedIn profile URL, first and last name, and professional email.
+# Company identifiers (SIREN, website, LinkedIn page, name) and Pharow ids are not.
+#
+# Errors: {error: {type, code, message, param}}. 400 malformed request; 401 the key is invalid or revoked, or its
+# account may not use the API (subscription paused or ended, trial over): either way the account cannot work until its
+# owner acts, so it marks credential_rejected; 402 on a lookup or the search: the balance is under the cost of one
+# result, marks quota_exhausted; 402 on an enrichment start: the balance does not cover the batch's reservation (ten
+# people with search_phone reserve about 62 credits), the account is not empty, so the two starts name their own
+# refusal, which marks nothing; 404 unknown enrichment_uuid; 422 missing or refused input (missing_identifier,
+# invalid_value, a sub-department outside the department sent, company_not_found); 429 rate limit; 500 internal. A 5xx
+# is not replayed: a batch start reserves credits.
+#
+# Verified against the reference only: no real call was made (no key at hand).
+#
+# Probe: get_credits, a free read without argument, with the balance (healthy from 0.1 credit, the cost of one
+# lookup result).
+connector:
+  name: pharow
+  label: Pharow
+  description: >-
+    Pharow, the French B2B prospecting database: find a company by SIREN, website, LinkedIn page or name; list the
+    people in post inside it by seniority, department or job title; find a person by LinkedIn profile or by name and
+    company; enrich companies (activity, size, growth signals, technologies, address) and people (job, professional
+    email, mobile phone) in batches; read the credit balance. Every search and enrichment spends the account's
+    Pharow credits.
+  logo_domain: pharow.com
+  namespace: pharow
+  version: 1.0.0
+  api_version: 1.0.0
+  base_url: https://api.pharow.com
+  auth:
+    kind: bearer
+    token: api_key
+  credential:
+    - { name: api_key, label: API key, secret: true }
+  # The customer's own Pharow account and credits. No platform key.
+  modes: [byo_user, byo_org]
+  timeout_s: 60
+  rate_limit: { requests: 4, seconds: 5 }
+  probe: { function: get_credits, balance: { path: data.credits.remaining, min: 0.1, unit: credits } }
+  errors:
+    - { status: 400, code: invalid_request, retryable: false,
+        message: "Pharow rejected the request as malformed: check per_page, page and the number of items (10 at most)." }
+    - { status: 401, code: key_refused, retryable: false, marks_account: credential_rejected,
+        message: "Pharow refused the API key: invalid or revoked, or the account may not use the API (subscription paused or ended, trial over)." }
+    - { status: 402, code: insufficient_credits, retryable: false, marks_account: quota_exhausted,
+        message: "Pharow credits exhausted: the balance does not cover this call. Top up the Pharow account." }
+    - { status: 404, code: not_found, retryable: false,
+        message: "Pharow does not know this enrichment_uuid in the account: use the id returned by the enrichment start." }
+    - { status: 422, code: invalid_value, retryable: false,
+        message: "Pharow refused the input: an identifier is missing or invalid, a filter is inconsistent (a sub-department outside the department), or the pharow_company_id matches no company." }
+    - { status: 429, code: rate_limited, retryable: true,
+        message: "Pharow rate limit reached (5 requests per second, 60 per minute): wait about a minute, then retry." }
+    - { status: [500, 502, 503, 504], code: upstream_unavailable, retryable: false,
+        message: "Pharow is temporarily unavailable: try again later." }
+
+functions:
+  - name: get_credits
+    class: read
+    description: >-
+      Read the Pharow credit balance of the account: {data: {credits: {remaining}}}. Free. The balance already
+      deducts the credits reserved by enrichments in progress; for an agency, it is the agency's balance. In French:
+      solde de crédits pharow, combien de crédits pharow il reste.
+    input:
+      type: object
+      additionalProperties: false
+      properties: {}
+    examples:
+      - { title: Credit balance, input: {} }
+    call:
+      method: GET
+      path: /v1/credits
+
+  - name: lookup_company
+    class: write
+    description: >-
+      Find a company in the Pharow database by company_siren (SIREN, or a SIRET converted to its SIREN), company_url
+      (main domain preferred), company_linkedin_url or company_name, tried in that order. Answers {data: [{company:
+      {pharow_company_id, company_name, company_employee_range_legal, company_nb_available_positions_pharow,
+      company_hq_city, company_linkedin_description, company_website_description, company_in_list}}], meta:
+      {pagination, credits}}, largest companies first, one
+      result unless per_page is raised (50 at most). Costs 0.1 credit per result. Then: search_positions_in_company
+      or start_company_enrichment with the pharow_company_id. In French: trouver une entreprise sur pharow, chercher
+      une société par siren, retrouver l'id pharow d'une entreprise.
+    input:
+      type: object
+      additionalProperties: false
+      anyOf:
+        - { required: [company_siren] }
+        - { required: [company_url] }
+        - { required: [company_linkedin_url] }
+        - { required: [company_name] }
+      properties:
+        company_siren: &siren { type: string, pattern: "^\\s*\\d{3}\\s*\\d{3}\\s*\\d{3}(\\s*\\d{5})?\\s*$", description: "SIREN (9 digits) or SIRET of one of its establishments (14 digits)." }
+        company_url: &company_url { type: string, minLength: 1, maxLength: 2048, description: "Company website; the main domain (www.example.fr), not a subdomain." }
+        company_linkedin_url: &company_linkedin_url { type: string, minLength: 1, maxLength: 2048, description: "URL of the company's LinkedIn page." }
+        company_name: { type: string, minLength: 1, maxLength: 255, description: "Company name, case and accents ignored; every word must be a whole word of the name, in any order." }
+        per_page: &per_page_50 { type: integer, minimum: 1, maximum: 50, description: "Results per page, 1 by default, 50 at most (each result is charged)." }
+        page: &page { type: integer, minimum: 1, maximum: 20, description: "Page number, from 1, 20 at most." }
+    examples:
+      - { title: Company by SIREN, input: { company_siren: "552100554" } }
+      - { title: Every company matching a name, input: { company_name: pharow, per_page: 5 } }
+    call:
+      method: POST
+      path: /v1/company/lookup
+      body: { company_siren: company_siren, company_url: company_url, company_linkedin_url: company_linkedin_url,
+              company_name: company_name, per_page: per_page, page: page }
+    output:
+      strip: &company_strip [data.company.company_legal_description, data.company.company_integration_matches]
+      sample:
+        data:
+          - company: { pharow_company_id: "1000001", company_name: Example, company_hq_city: Paris,
+                      company_legal_description: "Invented object clause.", company_in_list: false,
+                      company_integration_matches: [{ integration: crm-0, matched: false }] }
+        meta: { pagination: { page: 1, per_page: 1, total: 1, total_pages: 1 }, credits: { consumed: 0.1, remaining: 10 } }
+    cost: &request { per: request }
+
+  - name: search_positions_in_company
+    class: write
+    description: >-
+      List the people in post inside one company of the Pharow database, by its pharow_company_id (from
+      lookup_company), optionally filtered by seniority, department, subdepartment (one value each), include_keyword
+      and exclude_keyword (whole words of the job title, case, accents, gender and plural ignored). Answers {data:
+      [{position: {position_job_title, position_emails, position_mobile_phones}, person: {pharow_people_id,
+      person_first_name, person_last_name}, company: {pharow_company_id, company_name}}], meta: {pagination,
+      credits}}, 10 per page by default, 50 at most. Costs 0.5 credit per result. Then: start_position_enrichment
+      for emails and phones. In French: trouver les décideurs d'une entreprise sur pharow, lister les salariés d'une
+      société, chercher le directeur commercial.
+    input:
+      type: object
+      additionalProperties: false
+      required: [pharow_company_id]
+      properties:
+        pharow_company_id: &company_id { type: string, minLength: 1, maxLength: 64, description: "Pharow id of the company, from lookup_company." }
+        seniority:
+          type: string
+          enum: [c_suite, director, manager, staff]
+          description: "c_suite (top management), director, manager, staff."
+        department:
+          type: string
+          enum: [executive_management, procurement, sales, marketing, information_technology, human_resources,
+                 communications, media, finance, operations, production_logistics, construction_architecture,
+                 after_sales, healthcare, research_development, engineering, design_arts, food_service, accommodation,
+                 projects, consulting, facilities, uncategorized]
+          description: "Department of the position."
+        subdepartment:
+          type: string
+          enum: [presidency, general_management, deputy_general_management, executive_support, vice_presidency,
+                 executive_members_other, deputy_executive_members, board_of_directors, supervisory_board,
+                 management_board, executive_committee, partners, statutory_audit, corporate_officers_other,
+                 executive_other, procurement_management, purchasing, sourcing, procurement_other, sales_management,
+                 sales, account_management, sales_administration, branch_boutique, business_development,
+                 store_shopping_center, partnerships, sales_other, marketing_management, content_inbound_marketing,
+                 customer_success, digital_community_content, ecommerce, market_research, customer_experience,
+                 growth_acquisition, brand, product_offer_pricing, advertising, crm_customer_relations,
+                 marketing_projects, traffic_seo, marketing_other, it_management, data, software_development,
+                 mobile_app_development, infrastructure, it_projects, cybersecurity, it_other, hr_management,
+                 learning_development, employee_wellbeing, recruiting, compensation_benefits, csr, hris,
+                 employer_branding, hr_other, communications_management, communications, events,
+                 partnerships_sponsorship, public_relations, communications_projects, communications_other,
+                 media_management, journalism, editorial, broadcasting, media_other, finance_management,
+                 administration, audit, banking, insurance, accounting, financial_controlling, financial_analysis,
+                 investment_ma, legal_compliance, wealth_management, credit_lending, collections, financial_risk, tax,
+                 finance_other, operations_management, operations, operations_other, production_logistics_management,
+                 field_operations, transportation, logistics, maintenance, production, quality_safety, plant_site,
+                 production_logistics_other, construction_management, construction, real_estate_development,
+                 architecture, electrical, masonry, mechanical, plumbing, painting, construction_architecture_other,
+                 after_sales_management, after_sales_other, after_sales_service, healthcare_management, laboratory,
+                 medicine, pharmacy, nursing, healthcare_other, research_development_management, ai_iot,
+                 research_development, innovation, rd_projects, rd_other, engineering_management,
+                 design_manufacturing, industrial_engineering, technical_engineering, engineering_other,
+                 design_arts_management, arts, design_graphics_illustration, ux_ui_web_design,
+                 video_directing_editing, design_arts_other, food_service_management, food_service_reception,
+                 table_service, kitchen, food_service_other, accommodation_management, accommodation_reception,
+                 accommodation_operations, accommodation_other, projects_management, business_analysis,
+                 change_continuous_improvement_audit, projects, projects_other, consulting_management,
+                 consulting_strategy, consulting_other, facilities_management, real_estate, office_management,
+                 facilities_other, uncategorized]
+          description: "Sub-department of the position; must belong to department when both are sent."
+        include_keyword: { type: string, minLength: 1, maxLength: 255, description: "Keep job titles containing these whole words, in order (\"ingénieur devops\")." }
+        exclude_keyword: { type: string, minLength: 1, maxLength: 255, description: "Drop job titles containing these whole words (\"assistant\")." }
+        per_page: { type: integer, minimum: 1, maximum: 50, description: "Results per page, 10 by default, 50 at most (each result is charged)." }
+        page: *page
+    examples:
+      - { title: Sales directors of a company, input: { pharow_company_id: "1835583", seniority: director, department: sales } }
+      - { title: DevOps engineers, input: { pharow_company_id: "1835583", include_keyword: "ingénieur devops", per_page: 20 } }
+    call:
+      method: POST
+      path: /v1/position/search_inside_a_company
+      body: { pharow_company_id: pharow_company_id, seniority: seniority, department: department,
+              subdepartment: subdepartment, include_keyword: include_keyword, exclude_keyword: exclude_keyword,
+              per_page: per_page, page: page }
+    output:
+      strip: &position_strip [data.company.company_legal_description, data.company.company_integration_matches,
+                              data.position.position_integration_matches]
+      sample:
+        data:
+          - position: { position_job_title: Director, position_in_list: false,
+                         position_integration_matches: [{ integration: crm-0, matched: false }],
+                         position_emails: [{ provider: p-0, search_status: searchable }] }
+            person: { pharow_people_id: "2000001", person_first_name: Jane, person_last_name: Doe }
+            company: { pharow_company_id: "1000001", company_name: Example, company_hq_city: Paris,
+                      company_legal_description: "Invented object clause.", company_in_list: false,
+                      company_integration_matches: [{ integration: crm-0, matched: false }] }
+        meta: { pagination: { page: 1, per_page: 10, total: 1, total_pages: 1 }, credits: { consumed: 0.5, remaining: 10 } }
+    cost: *request
+
+  - name: lookup_position
+    class: write
+    description: >-
+      Find a person in post in the Pharow database by person_linkedin_url, or by person_first_name and
+      person_last_name with one company identifier (company_siren, company_url, company_linkedin_url, company_name,
+      or a professional email whose domain names the company). Answers {data: [{position: {position_job_title,
+      position_emails, position_mobile_phones (search_status)}, person: {pharow_people_id, person_first_name,
+      person_last_name}, company: {pharow_company_id, company_name}}], meta: {pagination, credits}}, one result
+      unless per_page is raised (several posts, or namesakes). Costs 0.1 credit per result. Then:
+      start_position_enrichment for the email and phone. In French: retrouver un prospect sur pharow, trouver une
+      personne par son profil linkedin.
+    input:
+      type: object
+      additionalProperties: false
+      anyOf:
+        - { required: [person_linkedin_url] }
+        - { required: [person_first_name, person_last_name, company_siren] }
+        - { required: [person_first_name, person_last_name, company_url] }
+        - { required: [person_first_name, person_last_name, company_linkedin_url] }
+        - { required: [person_first_name, person_last_name, company_name] }
+        - { required: [person_first_name, person_last_name, email] }
+      properties:
+        person_linkedin_url: { type: string, minLength: 1, maxLength: 2048, personal: true, description: "URL of the person's LinkedIn profile." }
+        person_first_name: { type: string, minLength: 1, maxLength: 255, personal: true, description: "First name, with person_last_name and a company identifier." }
+        person_last_name: { type: string, minLength: 1, maxLength: 255, personal: true, description: "Last name." }
+        company_siren: *siren
+        company_url: *company_url
+        company_linkedin_url: *company_linkedin_url
+        company_name: { type: string, minLength: 1, maxLength: 255, description: "Company name." }
+        email: { type: string, minLength: 3, maxLength: 255, personal: true, description: "Professional email: only its domain is used, to recognise the company; webmails are ignored." }
+        per_page: *per_page_50
+        page: *page
+    examples:
+      - { title: Person by LinkedIn profile, input: { person_linkedin_url: "https://www.linkedin.com/in/jane-doe" } }
+      - { title: Person by name and company website, input: { person_first_name: Jane, person_last_name: Doe, company_url: "www.example.fr" } }
+    call:
+      method: POST
+      path: /v1/position/lookup
+      body: { person_linkedin_url: person_linkedin_url, person_first_name: person_first_name,
+              person_last_name: person_last_name, company_siren: company_siren, company_url: company_url,
+              company_linkedin_url: company_linkedin_url, company_name: company_name, email: email,
+              per_page: per_page, page: page }
+    output:
+      strip: *position_strip
+      sample:
+        data:
+          - position: { position_job_title: Director, position_integration_matches: [{ integration: crm-0, matched: false }] }
+            person: { pharow_people_id: "2000001", person_first_name: Jane, person_last_name: Doe }
+            company: { pharow_company_id: "1000001", company_legal_description: "Invented object clause.",
+                       company_integration_matches: [{ integration: crm-0, matched: false }] }
+    cost: *request
+
+  - name: start_company_enrichment
+    class: write
+    description: >-
+      Start the enrichment of up to 10 companies, each by its pharow_company_id (from lookup_company): every data
+      Pharow holds (SIREN, activity, growth signals, technologies, address…). Answers 202 {data: {enrichment_uuid},
+      meta: {credits: {reserved, remaining}}}; read the results with get_company_enrichment and that uuid. Costs 1
+      credit per company, reserved now and adjusted at the end (nothing for a company already in one of the
+      account's lists). The companies are also added to the monthly list "YYYY-MM - API Company Enrich" in Pharow.
+      In French: enrichir une entreprise avec pharow, fiche complète d'une société.
+    input:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: "The companies to enrich, 10 at most; duplicates ignored."
+          items:
+            type: object
+            additionalProperties: false
+            required: [pharow_company_id]
+            properties:
+              pharow_company_id: *company_id
+    examples:
+      - { title: Enrich two companies, input: { items: [{ pharow_company_id: "1835583" }, { pharow_company_id: "42" }] } }
+    refusals:
+      - { code: reservation_exceeds_balance, when: 402,
+          message: "Pharow credits: the balance does not cover this batch's reservation. Send fewer companies; get_credits gives the balance." }
+    call:
+      method: POST
+      path: /v1/company/enrich
+      body: { items: items }
+    cost: { per: item, items: items, unit: companies }
+
+  - name: get_company_enrichment
+    class: read
+    description: >-
+      Read the results of a company enrichment by its enrichment_uuid (from start_company_enrichment). Free. While the
+      batch runs: {status: pending, retry_after_seconds}, call again after that delay. Once done: {status: completed
+      or failed, data: [{status: completed|not_matched|invalid|failed, input, company: {…}}], meta: {pagination,
+      credits: {consumed}}}; page reads the next page of results. In French: résultat de l'enrichissement pharow
+      d'une entreprise.
+    input:
+      type: object
+      additionalProperties: false
+      required: [enrichment_uuid]
+      properties:
+        enrichment_uuid: &uuid { type: string, pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", description: "The enrichment_uuid returned by the start." }
+        page: *page
+    examples:
+      - { title: Results of a company enrichment, input: { enrichment_uuid: "3f8a1c2e-5b7d-4e9a-8c61-2d4f7a9b0e13" } }
+    call:
+      method: GET
+      path: "/v1/company/enrich/{enrichment_uuid}"
+      query: { page: page }
+    output:
+      strip: [data.company.company_legal_description]
+      sample:
+        status: completed
+        data:
+          - status: completed
+            input: { pharow_company_id: "1000001" }
+            company: { pharow_company_id: "1000001", company_name: Example, company_legal_description: "Invented object clause." }
+        meta: { pagination: { page: 1, per_page: 10, total: 1, total_pages: 1 }, credits: { consumed: 1 } }
+    cost: *request
+
+  - name: start_position_enrichment
+    class: write
+    description: >-
+      Start the enrichment of up to 10 people, each by pharow_people_id and pharow_company_id (from lookup_position or
+      search_positions_in_company): job, company and, when asked, the professional email (search_email, Dropcontact
+      then FullEnrich; verify_email adds a ZeroBounce check, free) and the mobile phone (search_phone, FullEnrich).
+      Answers 202 {data: {enrichment_uuid}, meta: {credits: {reserved, remaining}}}; read the results with
+      get_position_enrichment. Costs 1 credit per person, +0.2 per email found, +5 per phone found; nothing for one
+      already in a list, nor for an email or phone not found or found before. The people are added to the monthly
+      list "YYYY-MM - API Position Enrich" in Pharow. In French: trouver l'email et le téléphone d'un prospect avec
+      pharow.
+    input:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: "The people to enrich, 10 at most; duplicates ignored."
+          items:
+            type: object
+            additionalProperties: false
+            required: [pharow_people_id, pharow_company_id]
+            properties:
+              pharow_people_id: { type: string, minLength: 1, maxLength: 64, description: "Pharow id of the person." }
+              pharow_company_id: *company_id
+        search_email: { type: boolean, description: "Look for the professional email (+0.2 credit when found)." }
+        verify_email: { type: boolean, description: "Double-check the emails found (ZeroBounce), no extra cost; gives the mail provider." }
+        search_phone: { type: boolean, description: "Look for the mobile phone (+5 credits when found)." }
+    examples:
+      - title: Email of one person
+        input: { items: [{ pharow_people_id: "9001", pharow_company_id: "1835583" }], search_email: true, verify_email: true }
+    refusals:
+      - { code: reservation_exceeds_balance, when: 402,
+          message: "Pharow credits: the balance does not cover this batch's reservation. Send fewer items or skip search_phone; get_credits gives the balance." }
+    call:
+      method: POST
+      path: /v1/position/enrich
+      body: { items: items, search_email: search_email, verify_email: verify_email, search_phone: search_phone }
+    cost: { per: item, items: items, unit: people }
+
+  - name: get_position_enrichment
+    class: read
+    description: >-
+      Read the results of a person enrichment by its enrichment_uuid (from start_position_enrichment). Free. While the
+      batch runs, email and phone searches included: {status: pending, retry_after_seconds}, call again after that
+      delay. Once done: {status: completed or failed, data: [{status: completed|not_matched|invalid|failed, input,
+      position, person, company}], meta: {pagination, credits: {consumed}}}; page reads the next page. In French:
+      résultat de l'enrichissement pharow d'un prospect, email trouvé par pharow.
+    input:
+      type: object
+      additionalProperties: false
+      required: [enrichment_uuid]
+      properties:
+        enrichment_uuid: *uuid
+        page: *page
+    examples:
+      - { title: Results of a person enrichment, input: { enrichment_uuid: "3f8a1c2e-5b7d-4e9a-8c61-2d4f7a9b0e13" } }
+    call:
+      method: GET
+      path: "/v1/position/enrich/{enrichment_uuid}"
+      query: { page: page }
+    output:
+      strip: [data.company.company_legal_description]
+      sample:
+        status: completed
+        data:
+          - status: completed
+            input: { pharow_people_id: "2000001", pharow_company_id: "1000001" }
+            position: { position_job_title: Director, position_email: jane@example.test, position_email_status: valid,
+                        position_emails: [{ provider: p-0, search_status: found, value: jane@example.test }],
+                        position_mobile_phones: [{ provider: p-1, search_status: not_found }] }
+            person: { pharow_people_id: "2000001", person_first_name: Jane, person_last_name: Doe }
+            company: { pharow_company_id: "1000001", company_legal_description: "Invented object clause." }
+        meta: { pagination: { page: 1, per_page: 10, total: 1, total_pages: 1 }, credits: { consumed: 1.2 } }
+    cost: *request

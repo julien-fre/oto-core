@@ -39,7 +39,7 @@
 # - Labs (dataforseo_labs/google): 0.012 a request plus 0.00012 a result; historical_rank_overview 0.12 plus 0.0012;
 #   a list of up to 1000 rows is 132000 (limit is required, at most 1000);
 # - Backlinks and content analysis: 0.024 a request plus 0.000036 a result;
-# - Google Ads search volume 0.09; ai_keyword_data 0.02 plus 0.0002 a result (re-read 2026-12-11);
+# - Google Ads search volume 0.09; ai_keyword_data 0.02 plus 0.0002 a result (from 2027-01-13);
 #   LLM mentions 0.1 plus 0.001 a result;
 # - LLM responses 0.0006 plus the model's tokens, unbounded by the price list: 200000 assumed;
 # - technologies 0.012, plus 0.0012 a result for the lists (limit at most 1000, where the API takes 10000);
@@ -73,7 +73,7 @@ connector:
   label: DataForSEO
   logo_domain: dataforseo.com
   namespace: dataforseo
-  version: 1.0.6
+  version: 1.0.7
   api_version: v3
   base_url: https://api.dataforseo.com/v3
   auth: { kind: basic, username: login, password: password }

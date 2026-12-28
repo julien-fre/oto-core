@@ -10,10 +10,11 @@ pas dire :
    argument n'est sans place (l'argument qui forme le corps entier, règle 20, a la sienne), et le
    `request_param` d'une pagination est un argument (placé en query ou au corps, emboîté ou non) ;
 2. chaque référence de `auth` (`key`, `token`, `username`, `password`, `client_id`,
-   `client_secret`) nomme un champ de `credential` ; en `basic`, `username` est facultatif
+   `client_secret`, `refresh_token`) nomme un champ de `credential` ; en `basic`, `username` est facultatif
    (absent, l'identifiant est vide), et nomme un champ quand il est déclaré ; en
    `oauth2_jwt_bearer`, `credential` n'a qu'un champ, secret, celui que nomme `key` (le
-   fichier JSON entier de la clé du compte de service) ;
+   fichier JSON entier de la clé du compte de service) ; en `oauth2_refresh_token`, `refresh_token`
+   nomme un champ secret ;
 3. un nom côté API reçoit une seule valeur : une constante de query ne reprend pas un
    nom de query (au corps, la règle 22 le dit à toute profondeur), un en-tête constant (du connecteur ou de la
    fonction) ni celui de l'authentification ni un autre en-tête, à la casse près, et
@@ -34,7 +35,9 @@ pas dire :
    pour `base_url`, des valeurs de `from_token` et l'identité du compte, règle 8), une
    adresse libre en tête seulement, un autre réglage après `https://` seulement ; `base_urls` et `token_urls` portent
    sur une liste fermée et donnent une adresse à chacune de ses valeurs, et rien
-   d'autre ; tout réglage déclaré est cité ;
+   d'autre ; un en-tête du connecteur (`connector.headers`) peut citer un réglage `choice` ou
+   `text` déclaré, jamais un réglage `url` ; tout réglage déclaré est cité, par une adresse
+   ou par un en-tête du connecteur ;
 7. les niveaux d'accès (`auth.access_levels`, voir docs/conception/niveaux-d-acces.md) :
    `scope_implies` est clos (un droit impliqué qui en implique d'autres les fait
    impliquer aussi par qui l'implique : lue en un pas ou par transitivité,
@@ -72,7 +75,11 @@ pas dire :
    (`minItems` d'un ou plus), de sorte que le pire cas se calcule toujours, jamais
    nul ni deviné ; une fonction paginée ne coûte ni à l'élément ni à la quantité
    relue (`settle`) : chaque page est une requête, et une quantité lue dans une seule
-   réponse ne dirait pas celle de l'appel ;
+   réponse ne dirait pas celle de l'appel ; plusieurs unités (`units`) : chaque unité
+   est nommée une fois ; un pire cas tiré d'un argument (`worst.argument`) nomme un
+   entier de l'entrée (`type: integer`), borné (`minimum` d'un ou plus, `maximum`), de
+   sorte que le pire cas d'une unité soit toujours un entier d'au moins un ; une
+   fonction à plusieurs unités n'est ni paginée ni asynchrone (`async`) ;
 13. le travail asynchrone (`async`) : `collect` nomme une autre fonction de lecture du
    connecteur, appelée par `call`, qui n'est pas elle-même asynchrone ; `job_id.to`
    en est le seul argument requis (la relève se fait sans rien d'autre que
@@ -105,7 +112,10 @@ pas dire :
    JavaScript) ; `expect` est refusé avec `from: body`. `from: json` (la réponse JSON, ou sa branche au chemin
    facultatif `path`, écrite en JSON) a son type, `application/json` : `types` est refusé (`file_json_types`) ; son
    nom est le gabarit seul, qui finit par `.json` (`file_json_name`) ; `max_bytes` va jusqu'à 4 Mo, 4 194 304
-   octets, le défaut (`file_json_max_bytes`). Le gabarit du nom peut finir par l'argument `{file_name}` au lieu d'une
+   octets, le défaut (`file_json_max_bytes`). `from: text` (décidé le 2026-12-15, la réponse JSON ou sa branche au
+   chemin facultatif `path`, une chaîne écrite telle quelle en UTF-8) déclare des types de texte seulement, `text/*` ou
+   `application/json` (`file_text_types`) ; `max_bytes` va jusqu'à 4 Mo, le défaut (`file_text_max_bytes`) ; son nom
+   suit les règles communes, `name.header` excepté. Le gabarit du nom peut finir par l'argument `{file_name}` au lieu d'une
    extension écrite (décidé le 2026-12-03, issue #332) : un nom que l'agent recopie de la réponse d'une autre
    fonction, quand la réponse du fichier ne le dit pas, après un préfixe constant seulement, qui ne cite aucun argument
    (`file_name_prefix_not_constant`) ; cet argument est requis (`file_name_optional`), un texte
@@ -216,9 +226,14 @@ pas dire :
    autre valeur qu'un objet ou `null` (`keep_path_absent`) ; chaque clé gardée apparaît dans au moins un objet désigné
    (`keep_key_unsampled`, une faute de frappe). Ce que l'hôte sert : `strip`, puis `keep`, puis `projection` ; une
    valeur qui n'est ni un objet, ni une liste, ni absente, ni `null` à la place désignée fait échouer l'appel
-   (`keep_not_an_object`).
+   (`keep_not_an_object`) ;
+33. les barres obliques d'un argument du chemin (`call.path_slashes`, docs/conception/chemin-d-une-requete.md) : la table ne nomme que des
+   arguments du chemin, chacun `kept` (un chemin, ses segments encodés un par un), `encoded` (un seul segment, pour un service qui
+   le documente) ou `refused` (`%` et la barre inverse admis, jamais `/`). Sans
+   elle, une valeur qui en porte une est refusée avant l'envoi, comme le vide, `.`, `..`, `%`, une barre oblique
+   inverse et un caractère de contrôle (`oto.tools.common.path_segment`).
 
-Les règles 1 à 5, 9 à 11, 15, 18, 20, 22, 23 et 32 (sa forme) vivent dans la lib (`oto/connectors/rules/`), une seule copie, que le profil Custom
+Les règles 1 à 5, 9 à 11, 15, 18, 20, 22, 23, 32 (sa forme) et 33 vivent dans la lib (`oto/connectors/rules/`), une seule copie, que le profil Custom
 API applique aussi à la définition d'une organisation ; ce module les applique et les réexporte.
 
 Un fichier fautif lève `DescriptionError`, qui nomme le fichier, la fonction et la
@@ -373,13 +388,48 @@ def _check_cost_weights(function: dict, where: str) -> None:
         )
 
 
+def _check_cost_units(function: dict, where: str) -> None:
+    """Règle 12, plusieurs unités : chacune nommée une fois ; un pire cas tiré d'un argument nomme un entier de l'entrée,
+    borné d'un ou plus à un maximum ; ni pagination ni travail asynchrone."""
+    name = function["name"]
+    units = [entry["unit"] for entry in function["cost"]["units"]]
+    twice = sorted({unit for unit in units if units.count(unit) > 1})
+    if twice:
+        raise DescriptionError(f"{where}: function {name}: cost.units names {', '.join(twice)} more than once")
+    for entry in function["cost"]["units"]:
+        worst = entry["worst"]
+        if not isinstance(worst, dict):
+            continue
+        argument = worst["argument"]
+        schema = function["input"]["properties"].get(argument)
+        prefix = f"{where}: function {name}: cost.units {entry['unit']}: worst.argument {argument!r}"
+        if schema is None:
+            raise DescriptionError(f"{prefix} is not an input argument")
+        bounded = (schema.get("type") == "integer" and isinstance(schema.get("minimum"), int) and schema["minimum"] >= 1
+                   and isinstance(schema.get("maximum"), int))
+        if not bounded:
+            raise DescriptionError(
+                f"{prefix} must be an integer argument bounded by a minimum of 1 or more and a maximum "
+                "(type: integer, minimum, maximum), so that the worst case is never zero nor unbounded"
+            )
+    for key in ("pagination", "async"):
+        if key in function:
+            raise DescriptionError(
+                f"{where}: function {name}: a cost in several units (cost.units) is read in the one response of one "
+                f"request: not on a function with {key}"
+            )
+
+
 def check_cost(function: dict, where: str) -> None:
     """Règle 12 : le coût à l'élément compte des listes requises et non vides, distinctes ; ni l'élément ni la quantité
-    relue sur une fonction paginée. Les valeurs pesées dans chaque élément sont la règle 16."""
+    relue sur une fonction paginée ; plusieurs unités, chacune une fois, sur une seule requête. Les valeurs pesées dans
+    chaque élément sont la règle 16."""
     cost = function.get("cost")
     if cost is None:
         return
     name = function["name"]
+    if "units" in cost:
+        _check_cost_units(function, where)
     if cost["per"] == "item":
         _check_cost_list(function, "items", where)
         if "weights" in cost:
@@ -581,13 +631,16 @@ FILE_NAME_MAX_LENGTH = 255
 
 # Le plafond d'un fichier rendu, et son défaut : 50 Mo, celui d'un fichier chez l'hôte d'oto 2 (le `default` du schéma).
 DEFAULT_MAX_BYTES = 52_428_800
-# Le plafond d'un fichier `from: json`, et son défaut : 4 Mo, celui d'une réponse JSON chez l'hôte d'oto 2.
+# Le plafond d'un fichier `from: json` ou `from: text`, et son défaut : 4 Mo, celui d'une réponse JSON chez l'hôte d'oto 2.
 JSON_MAX_BYTES = 4_194_304
+# Les sources lues dans la réponse JSON entière, ou sa branche au chemin facultatif `path`, bornées comme elle.
+JSON_SOURCES = ("json", "text")
 # Les refus de la règle 17 qui portent un code, les mêmes des deux côtés (cas communs `connectors/_cases/file.yaml`), dans
 # l'ordre où ils se jugent.
 FILE_DECLARATION_REFUSALS = ("file_output_not_alone", "file_auth_not_url", "file_json_types", "file_json_name",
-                             "file_json_max_bytes", "file_name_prefix_not_constant", "file_name_optional",
-                             "file_name_not_text", "file_name_unbounded", "file_name_too_long")
+                             "file_json_max_bytes", "file_text_types", "file_text_max_bytes",
+                             "file_name_prefix_not_constant", "file_name_optional", "file_name_not_text",
+                             "file_name_unbounded", "file_name_too_long")
 
 
 def output_file(function: dict) -> dict | None:
@@ -605,13 +658,19 @@ def output_file(function: dict) -> dict | None:
     if "types" in file:
         resolved["types"] = file["types"]
     resolved["name"] = {key: file["name"][key] for key in ("header", "path", "template") if key in file["name"]}
-    resolved["max_bytes"] = file.get("max_bytes", JSON_MAX_BYTES if file["from"] == "json" else DEFAULT_MAX_BYTES)
+    resolved["max_bytes"] = file.get("max_bytes", JSON_MAX_BYTES if file["from"] in JSON_SOURCES else DEFAULT_MAX_BYTES)
     return resolved
 
 
 def page_or_script(mime: str) -> bool:
     """Un type qu'un navigateur rend en page ou exécute : HTML, SVG, tout XML, JavaScript."""
     return mime in PAGE_OR_SCRIPT_TYPES or mime.endswith("+xml") or mime.endswith("/xml")
+
+
+def text_type(mime: str) -> bool:
+    """Un type de texte, celui d'un fichier `from: text` : `text/*` ou `application/json` (une page ou un script reste
+    refusé par la règle 17, comme pour tout fichier)."""
+    return mime.startswith("text/") or mime == "application/json"
 
 
 def output_file_refusal(function: dict) -> tuple[str, str] | None:
@@ -626,6 +685,12 @@ def output_file_refusal(function: dict) -> tuple[str, str] | None:
     source = file["from"]
     if "auth" in file and source != "url":
         return ("file_auth_not_url", "auth is only for from: url: nothing else is downloaded")
+    if source == "text":
+        if not all(text_type(mime) for mimes in file["types"].values() for mime in mimes):
+            return ("file_text_types", "every type of a text file is text/* or application/json: its bytes are a string "
+                                       "of the JSON answer, written as is")
+        if file.get("max_bytes", JSON_MAX_BYTES) > JSON_MAX_BYTES:
+            return ("file_text_max_bytes", f"max_bytes is {JSON_MAX_BYTES} at most with from: text, that of a JSON answer")
     if source != "json":
         return file_name_refusal(function)
     if "types" in file:
@@ -682,8 +747,9 @@ def check_output_file(data: dict, function: dict, where: str) -> None:
             f"{where}: function {name}: renders a file and collects the asynchronous job of {submitter!r}: a collect answers JSON"
         )
     source = file["from"]
-    if source not in ("body", "json") and "path" not in file:
-        raise DescriptionError(f"{at}.path is required unless from: body or json: it points at the address or the encoded bytes")
+    if source not in ("body", *JSON_SOURCES) and "path" not in file:
+        raise DescriptionError(f"{at}.path is required unless from: body, json or text: it points at the address or the "
+                               "encoded bytes")
     if source == "body" and "path" in file:
         raise DescriptionError(f"{at}.path is refused with from: body, whose bytes are the whole answer")
     naming = file["name"]
@@ -909,6 +975,23 @@ def _check_urls_by_setting(urls: dict, at: str, settings: dict[str, dict], where
     return {urls["setting"]}
 
 
+def _check_header_template(value: str, at: str, settings: dict[str, dict], where: str) -> set[str]:
+    """Un en-tête du connecteur : chaque `{nom}` est un réglage `choice` ou `text` déclaré ; un réglage `url` n'y entre
+    jamais (une adresse n'est pas la valeur d'un en-tête)."""
+    if PATH_PARAM.sub("", value).count("{") or PATH_PARAM.sub("", value).count("}"):
+        raise DescriptionError(f"{where}: {at} has a brace outside a {{setting}} citation")
+    cited = PATH_PARAM.findall(value)
+    for name in cited:
+        setting = settings.get(name)
+        if setting is None:
+            raise DescriptionError(
+                f"{where}: {at} cites {{{name}}}, which is not a declared setting ({', '.join(sorted(settings)) or 'none declared'})"
+            )
+        if setting["type"] == "url":
+            raise DescriptionError(f"{where}: {at} cites the url setting {{{name}}}: a header cites a choice or text setting")
+    return set(cited)
+
+
 def check_settings(connector: dict, where: str) -> None:
     """Règle 6 : réglages déclarés une fois, cités à leur place, tous cités."""
     auth = connector["auth"]
@@ -933,9 +1016,11 @@ def check_settings(connector: dict, where: str) -> None:
             cited |= _check_template(auth[key], f"auth.{key}", settings, set(), where)
     if "token_urls" in auth:
         cited |= _check_urls_by_setting(auth["token_urls"], "auth.token_urls", settings, where)
+    for header, value in (connector.get("headers") or {}).items():
+        cited |= _check_header_template(value, f"headers.{header}", settings, where)
     unused = sorted(set(settings) - cited)
     if unused:
-        raise DescriptionError(f"{where}: setting(s) {', '.join(unused)} cited by no URL")
+        raise DescriptionError(f"{where}: setting(s) {', '.join(unused)} cited by no URL nor connector header")
 
 
 def check_account_identity(data: dict, where: str) -> None:

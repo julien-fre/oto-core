@@ -34,14 +34,16 @@ from __future__ import annotations
 
 import re
 import time
+from contextlib import nullcontext
 from typing import Any, Dict, List, Optional
 from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
 
+from ..common.integer_id import integer_id
 from ..common.credentials import require
 from ..common import UpstreamHTTPError, raise_for_upstream
-from ..common.url_guard import assert_public_https_url
+from ..common.url_guard import assert_public_https_url, pinned_session, require_guarded
 from . import auth
 
 _HTTP_TIMEOUT = (10, 60)  # (connect, read) — never an unbounded wait
@@ -148,17 +150,17 @@ class InqomClient:
         """GET /provisioning/companies/{companyId}/accounting-folders — the
         dossiers of a firm/SME that the account is assigned to (all of them
         for a firm's system account)."""
-        return self._get(f"/provisioning/companies/{int(company_id)}/accounting-folders") or []
+        return self._get(f"/provisioning/companies/{integer_id(company_id, 'company_id')}/accounting-folders") or []
 
     def get_dossier(self, dossier_id: int) -> dict:
         """GET /v1/dossiers/{dossierId}/dossier-permanent/general — the general
         section of a dossier's permanent file (identity, SIREN, legal form,
         addresses, accounting settings)."""
-        return self._get(f"/v1/dossiers/{int(dossier_id)}/dossier-permanent/general") or {}
+        return self._get(f"/v1/dossiers/{integer_id(dossier_id, 'dossier_id')}/dossier-permanent/general") or {}
 
     def list_accounting_periods(self, dossier_id: int) -> List[dict]:
         """GET /v1/dossiers/{dossierId}/accounting-periods — fiscal years."""
-        return self._get(f"/v1/dossiers/{int(dossier_id)}/accounting-periods") or []
+        return self._get(f"/v1/dossiers/{integer_id(dossier_id, 'dossier_id')}/accounting-periods") or []
 
     # ------------------------------------------------------------------
     # chart of accounts, journals, balances
@@ -174,13 +176,13 @@ class InqomClient:
             account_type: "Impactable" (postable accounts only) or "All".
         """
         return self._get(
-            f"/v1/dossiers/{int(dossier_id)}/accounts",
+            f"/v1/dossiers/{integer_id(dossier_id, 'dossier_id')}/accounts",
             accountNumberPrefix=number_prefix,
             accountType=_choice(account_type, "account_type", ACCOUNT_TYPES)) or []
 
     def list_journals(self, dossier_id: int) -> List[dict]:
         """GET /v1/dossiers/{dossierId}/journals."""
-        return self._get(f"/v1/dossiers/{int(dossier_id)}/journals") or []
+        return self._get(f"/v1/dossiers/{integer_id(dossier_id, 'dossier_id')}/journals") or []
 
     def list_balances(self, dossier_id: int, start_date: str, end_date: str, *,
                       account_numbers: Optional[List[str]] = None,
@@ -193,7 +195,7 @@ class InqomClient:
                 Inqom's default) or "All".
         """
         return self._get(
-            f"/v1/dossiers/{int(dossier_id)}/balances",
+            f"/v1/dossiers/{integer_id(dossier_id, 'dossier_id')}/balances",
             startDate=_date(start_date, "start_date"), endDate=_date(end_date, "end_date"),
             accountNumbers=list(account_numbers) if account_numbers else None,
             balanceScope=_choice(balance_scope, "balance_scope", BALANCE_SCOPES)) or []
@@ -207,7 +209,7 @@ class InqomClient:
         """GET /v1/dossiers/{dossierId}/entry-lines/count —
         `{TotalLinesCount, TotalPagesCount}` for the same filters."""
         return self._get(
-            f"/v1/dossiers/{int(dossier_id)}/entry-lines/count",
+            f"/v1/dossiers/{integer_id(dossier_id, 'dossier_id')}/entry-lines/count",
             startDate=_date(start_date, "start_date"), endDate=_date(end_date, "end_date"),
             accountNumber=account_number) or {}
 
@@ -219,7 +221,7 @@ class InqomClient:
         if int(page_number) < 1:
             raise ValueError(f"page_number starts at 1 — got {page_number}.")
         return self._get(
-            f"/v1/dossiers/{int(dossier_id)}/entry-lines",
+            f"/v1/dossiers/{integer_id(dossier_id, 'dossier_id')}/entry-lines",
             startDate=_date(start_date, "start_date"), endDate=_date(end_date, "end_date"),
             pageNumber=int(page_number), accountNumber=account_number,
             journalId=journal_id) or {}
@@ -234,7 +236,7 @@ class InqomClient:
         """
         if not entries:
             raise ValueError("entries cannot be empty.")
-        return self._request("POST", f"/v1/dossiers/{int(dossier_id)}/entries",
+        return self._request("POST", f"/v1/dossiers/{integer_id(dossier_id, 'dossier_id')}/entries",
                              json_body=list(entries)) or []
 
     # ------------------------------------------------------------------
@@ -245,9 +247,10 @@ class InqomClient:
         """GET /v1/dossiers/{dossierId}/accounting-documents/{documentId} —
         `{Id, Url}`, the document's download URL."""
         return self._get(
-            f"/v1/dossiers/{int(dossier_id)}/accounting-documents/{int(document_id)}") or {}
+            f"/v1/dossiers/{integer_id(dossier_id, 'dossier_id')}/accounting-documents/{integer_id(document_id, 'document_id')}") or {}
 
-    def download_document(self, dossier_id: int, document_id: int) -> dict:
+    def download_document(self, dossier_id: int, document_id: int, *,
+                          session: Optional[requests.Session] = None) -> dict:
         """The file of an accounting document: `{content, filename, content_type}`,
         `content` being the bytes (a scanned invoice is a PDF, sometimes an image).
 
@@ -255,35 +258,51 @@ class InqomClient:
         on that URL. The URL is a storage link chosen by Inqom, not an API path:
         it gets no Bearer token, it must be a public https host (checked again
         at each redirect, at most `_DOCUMENT_HOPS`), and the body is capped at
-        `DOCUMENT_MAX_BYTES`. A document without URL is a 404."""
+        `DOCUMENT_MAX_BYTES`. A document without URL is a 404.
+
+        `session`: the `requests.Session` the storage link is fetched through,
+        when the consumer supplies one whose transport guards its connections
+        (the marker `guarded_transport`, checked at each hop by
+        `require_guarded`, else `ValueError`); absent, the pinned transport of
+        the common guard (`pinned_session`), which connects to the address it
+        checked."""
         doc = self.get_accounting_document(dossier_id, document_id)
         url = (doc or {}).get("Url")
         if not url:
             raise UpstreamHTTPError(404, {"error": f"accounting document {document_id} "
                                                    "has no download URL"}, service="inqom")
-        for _ in range(_DOCUMENT_HOPS + 1):
-            assert_public_https_url(url)
-            resp = requests.get(url, timeout=_HTTP_TIMEOUT, allow_redirects=False,
-                                stream=True)
-            if 300 <= resp.status_code < 400:
-                location = resp.headers.get("Location")
-                resp.close()
-                if not location:
-                    raise UpstreamHTTPError(
-                        502, {"error": f"accounting document {document_id}: redirect "
-                                       f"(HTTP {resp.status_code}) without Location"},
-                        service="inqom")
-                url = urljoin(url, location)
-                continue
-            raise_for_upstream(resp, service="inqom")
-            return {"content": _read_capped(resp, document_id),
-                    "filename": _filename(resp.headers.get("Content-Disposition"), url,
-                                          document_id),
-                    "content_type": (resp.headers.get("Content-Type") or
-                                     "application/octet-stream").split(";")[0].strip()}
-        raise UpstreamHTTPError(502, {"error": f"accounting document {document_id}: more "
-                                               f"than {_DOCUMENT_HOPS} redirects"},
-                                service="inqom")
+        with pinned_session() if session is None else nullcontext(session) as http:
+            return _fetch_document(http, url, document_id, supplied=session is not None)
+
+
+def _fetch_document(http, url: str, document_id: int, *, supplied: bool) -> dict:
+    """GET the storage link through `http`, each redirect checked again (at most `_DOCUMENT_HOPS`); a session
+    `supplied` by the consumer must guard its connections at each hop."""
+    for _ in range(_DOCUMENT_HOPS + 1):
+        assert_public_https_url(url)
+        if supplied:
+            require_guarded(http, url)
+        resp = http.get(url, timeout=_HTTP_TIMEOUT, allow_redirects=False,
+                        stream=True)
+        if 300 <= resp.status_code < 400:
+            location = resp.headers.get("Location")
+            resp.close()
+            if not location:
+                raise UpstreamHTTPError(
+                    502, {"error": f"accounting document {document_id}: redirect "
+                                   f"(HTTP {resp.status_code}) without Location"},
+                    service="inqom")
+            url = urljoin(url, location)
+            continue
+        raise_for_upstream(resp, service="inqom")
+        return {"content": _read_capped(resp, document_id),
+                "filename": _filename(resp.headers.get("Content-Disposition"), url,
+                                      document_id),
+                "content_type": (resp.headers.get("Content-Type") or
+                                 "application/octet-stream").split(";")[0].strip()}
+    raise UpstreamHTTPError(502, {"error": f"accounting document {document_id}: more "
+                                           f"than {_DOCUMENT_HOPS} redirects"},
+                            service="inqom")
 
 
 def _read_capped(resp, document_id: int) -> bytes:
@@ -309,4 +328,4 @@ def _filename(disposition: Optional[str], url: str, document_id: int) -> str:
         if name:
             return name.rsplit("/", 1)[-1]
     last = unquote(urlsplit(url).path.rsplit("/", 1)[-1]).strip()
-    return last or f"document-{int(document_id)}"
+    return last or f"document-{document_id}"

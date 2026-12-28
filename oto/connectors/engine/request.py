@@ -1,8 +1,9 @@
 """The request of a page, composed from `call` and the arguments given, as oto-core's engine composes it.
 
-- The path: each `{param}` replaced by its argument as text, percent-encoded whole (`encodeURIComponent`).
-- The headers, names in lower case: the connector's, then the function's constants, then the arguments given; the
-  authentication is set last, nothing replaces it (`sign`).
+- The path: each `{param}` replaced by its argument as text, validated and percent-encoded by `path_segment`. `call.path_slashes` says what the
+  slashes of a value that has its own become (rule 33).
+- The headers, names in lower case: the connector's (each `{setting}` resolved on the settings of the account), then
+  the function's constants, then the arguments given; the authentication is set last, nothing replaces it (`sign`).
 - The query, in order: the function's constants, then the arguments given in the order of `call.query` (a list as
   `connector.query_arrays` says: `repeat`, `brackets` or `comma`), then the authentication's (`api_key` in query).
 - The body, JSON whatever the method: the argument named by `call.body`, whole and as given; or the body constant,
@@ -21,9 +22,11 @@ import json
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Optional
-from urllib.parse import quote
+from typing import Any, Mapping, Optional
 
+from oto.tools.common.path_segment import PathSegmentRefused, path_segment
+
+from .address import header_value
 from .errors import EngineError, InvalidArguments
 
 PARAM = re.compile(r"\{([^{}]+)\}")
@@ -114,11 +117,19 @@ def _placed(call: dict, args: dict, argument: str) -> Any:
 
 
 def _path(fn: dict, args: dict) -> str:
+    slashes = fn["call"].get("path_slashes") or {}
+
     def substitute(match: re.Match) -> str:
         name = match.group(1)
         if args.get(name) is None:
             raise InvalidArguments(f"{fn['name']}: argument {name} is required.")
-        return quote(text(args[name]), safe="!*'()")
+        value = args[name]
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)  # JSON has one kind of number: 7.0 is 7
+        try:
+            return path_segment(value, name, slashes=slashes.get(name))
+        except PathSegmentRefused as refusal:
+            raise InvalidArguments(f"{fn['name']}: argument {refusal}") from None
 
     return PARAM.sub(substitute, fn["call"]["path"])
 
@@ -145,11 +156,11 @@ def _query(connector: dict, fn: dict, args: dict) -> list[tuple[str, str]]:
     return pairs
 
 
-def _headers(connector: dict, fn: dict, args: dict, signature: Signature) -> dict[str, str]:
+def _headers(connector: dict, fn: dict, args: dict, signature: Signature, settings: Mapping[str, str]) -> dict[str, str]:
     call = fn["call"]
     headers: dict[str, str] = {}
     for name, value in (connector.get("headers") or {}).items():
-        headers[name.lower()] = value
+        headers[name.lower()] = header_value(value, settings, connector)
     for name, value in ((call.get("constants") or {}).get("headers") or {}).items():
         headers[name.lower()] = value
     for name, argument in (call.get("headers") or {}).items():
@@ -199,13 +210,15 @@ def _body(fn: dict, args: dict) -> Any:
     return [body]
 
 
-def build(connector: dict, fn: dict, args: dict, signature: Optional[Signature] = None) -> Request:
-    """The request of one page for the arguments given (pagination's own already removed), signed by `signature`."""
+def build(connector: dict, fn: dict, args: dict, signature: Optional[Signature] = None,
+          settings: Optional[Mapping[str, str]] = None) -> Request:
+    """The request of one page for the arguments given (pagination's own already removed), signed by `signature`; the
+    headers of the connector resolved on `settings`, those of the account (`address.account_settings`)."""
     signature = signature or Signature()
     return Request(
         method=fn["call"]["method"],
         path=_path(fn, args),
         query=tuple(_query(connector, fn, args)) + tuple(signature.query),
-        headers=_headers(connector, fn, args, signature),
+        headers=_headers(connector, fn, args, signature, settings or {}),
         body=_body(fn, args),
     )
