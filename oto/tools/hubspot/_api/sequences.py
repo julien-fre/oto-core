@@ -26,6 +26,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from ...common.path_segment import path_segment as seg
+
 #: The API version written in every path. One constant: moving to the next
 #: dated version is one line.
 SEQUENCES_API_VERSION = "2026-09"
@@ -69,7 +71,7 @@ class SequencesMixin:
 
     def get_sequence(self, sequence_id: str, user_id: Optional[str] = None) -> Dict[str, Any]:
         """One sequence with its `steps`, `settings` and `dependencies`."""
-        sid = str(sequence_id)
+        sid = seg(sequence_id, "sequence_id")
         path = f"{_ROOT}/{sid}" if user_id else f"{_SERVICE}/sequences/{sid}"
         return self._request("GET", path, params=_user_params(user_id))
 
@@ -111,4 +113,4 @@ class SequencesMixin:
         `sequenceName`, `enrolledBy`, `enrolledByEmail`. HubSpot does not document
         the answer for a contact enrolled nowhere: the caller reads what comes back.
         """
-        return self._request("GET", f"{_ROOT}/enrollments/contact/{contact_id}")
+        return self._request("GET", f"{_ROOT}/enrollments/contact/{seg(contact_id, 'contact_id')}")
