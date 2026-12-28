@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Optional
-from urllib.parse import quote
 
 from ..errors import UnipileError
 from ..open_addresses import without_open_addresses
+from ...common.path_segment import path_segment as seg
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,42 @@ def _nom_du_fil(it: dict) -> Optional[str]:
     specifics = user.get("specifics")
     contact = specifics.get("contact_name") if isinstance(specifics, dict) else None
     return contact or user.get("display_name") or None
+
+
+def _fiche_du_fil(it: dict) -> Optional[dict]:
+    """The counterpart's `user` object a thread carries inline (v2 LinkedIn and the flat
+    channels), or None (a group, or a thread that only names an `attendee_provider_id`)."""
+    user = it.get("user")
+    return user if isinstance(user, dict) else None
+
+
+def _aligne_fil(it: Any) -> None:
+    """Give a v2 thread the keys the tool documents, beside the upstream ones (additive:
+    nothing upstream is renamed, removed or overwritten).
+
+    v2 serves a thread with `id` and `last_message_timestamp`, while the documented
+    keys are `chat_id` and `timestamp` (the message keys), so a projection on those
+    names found nothing. A thread whose counterpart comes inline (`user`: v2 LinkedIn,
+    WhatsApp & co.) is named from it, with no call: the three `attendee_*` keys are set
+    together, so a projection on any of them holds on every named thread."""
+    if not isinstance(it, dict):
+        return
+    if "id" in it:
+        it.setdefault("chat_id", it["id"])
+    if "timestamp" not in it:
+        last = it.get("last_message")
+        ts = it.get("last_message_timestamp")
+        if ts is None and isinstance(last, dict):
+            ts = last.get("timestamp")
+        if ts is not None or "last_message_timestamp" in it:
+            it["timestamp"] = ts
+    user = _fiche_du_fil(it)
+    if user and not it.get("attendee_provider_id") and "attendee_name" not in it:
+        nom = _nom_du_fil(it)
+        if nom:
+            it["attendee_name"] = nom
+            it.setdefault("attendee_headline", user.get("description"))
+            it.setdefault("attendee_profile_url", user.get("profile_url"))
 
 
 class _MessagingMixin:
@@ -53,7 +89,7 @@ class _MessagingMixin:
             params["cursor"] = cursor
         data = self._norm(self._by_shape(
             lambda: self._request(
-                "GET", self._acct(f"/inboxes/{quote(inbox, safe='')}/chats"),
+                "GET", self._acct(f"/inboxes/{seg(inbox, 'inbox')}/chats"),
                 params=params),
             lambda: self._request("GET", self._acct("/chats"), params=params),
             "list_chats"))
@@ -118,14 +154,12 @@ class _MessagingMixin:
         # `specifics.contact_name` = the name saved in the phone's contacts). Signal
         # 1358 (05/10/2026): the enrichment answered « unavailable » for every
         # WhatsApp thread while each one carried its name. No contacts call needed.
-        nommes = 0
+        # Every thread gets its documented keys (`chat_id`, `timestamp`), and those
+        # naming their counterpart inline (`user`) are named, with no call.
         for it in items:
-            if (isinstance(it, dict) and not it.get("attendee_provider_id")
-                    and "attendee_name" not in it):
-                nom = _nom_du_fil(it)
-                if nom:
-                    it["attendee_name"] = nom
-                    nommes += 1
+            _aligne_fil(it)
+        nommes = sum(1 for it in items if isinstance(it, dict)
+                     and not it.get("attendee_provider_id") and it.get("attendee_name"))
         ids = {str(it.get("attendee_provider_id"))
                for it in items
                if isinstance(it, dict) and it.get("attendee_provider_id")}
@@ -171,7 +205,7 @@ class _MessagingMixin:
     def list_messages(self, chat_id: str, limit: int = 50) -> dict:
         params = {"limit": limit}
         return without_open_addresses("list_chat_messages", self._norm(self._request(
-            "GET", self._acct(f"/chats/{quote(chat_id, safe='')}/messages"),
+            "GET", self._acct(f"/chats/{seg(chat_id, 'chat_id', slashes='encoded')}/messages"),
             params=params,
         )), listed=True)
 
@@ -184,7 +218,7 @@ class _MessagingMixin:
     ) -> dict:
         if chat_id:
             return self._request(
-                "POST", self._acct(f"/chats/{quote(chat_id, safe='')}/messages/send"),
+                "POST", self._acct(f"/chats/{seg(chat_id, 'chat_id', slashes='encoded')}/messages/send"),
                 json={"text": text},
             )
         if not attendee_id:
@@ -198,7 +232,7 @@ class _MessagingMixin:
         body = {"users_ids": [attendee_id], "text": text}
         return self._by_shape(
             lambda: self._request(
-                "POST", self._acct(f"/inboxes/{quote(inbox, safe='')}/chats/send"),
+                "POST", self._acct(f"/inboxes/{seg(inbox, 'inbox')}/chats/send"),
                 json=body),
             lambda: self._request("POST", self._acct("/chats/send"), json=body),
             "send_message",
@@ -207,7 +241,7 @@ class _MessagingMixin:
     def list_chat_attendees(self, chat_id: str) -> dict:
         """Participants of a thread. v2: `/chats/{chat_id}/participants`."""
         return self._norm(self._request(
-            "GET", self._acct(f"/chats/{quote(chat_id, safe='')}/participants")
+            "GET", self._acct(f"/chats/{seg(chat_id, 'chat_id', slashes='encoded')}/participants")
         ))
 
     def list_attendees(self, cursor: Optional[str] = None,
@@ -240,7 +274,7 @@ class _MessagingMixin:
                 f"({', '.join(self._CHAT_ACTION_FIELD)})."
             )
         return self._request(
-            "PATCH", self._acct(f"/chats/{quote(chat_id, safe='')}"),
+            "PATCH", self._acct(f"/chats/{seg(chat_id, 'chat_id', slashes='encoded')}"),
             json={field: value},
         )
 
@@ -255,8 +289,8 @@ class _MessagingMixin:
         return self._request(
             "POST",
             self._acct(
-                f"/chats/{quote(chat_id, safe='')}"
-                f"/messages/{quote(message_id, safe='')}/reactions"
+                f"/chats/{seg(chat_id, 'chat_id', slashes='encoded')}"
+                f"/messages/{seg(message_id, 'message_id', slashes='refused')}/reactions"
             ),
             json={"reaction": reaction},
         )

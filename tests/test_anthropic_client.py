@@ -67,12 +67,34 @@ def test_un_modele_sans_tarif_leve_et_se_nomme_sans_rien_envoyer(monkeypatch, mo
     assert e.value.model == model
 
 
+def _resultat(model, fenetre="0-200k", **jetons):
+    """Une entrée de `results[]`, à la forme documentée du relevé d'usage."""
+    return {"model": model, "context_window": fenetre, "service_tier": None,
+            "uncached_input_tokens": jetons.get("entree", 0), "output_tokens": jetons.get("sortie", 0),
+            "cache_read_input_tokens": jetons.get("lus", 0),
+            "cache_creation": {"ephemeral_5m_input_tokens": jetons.get("ecrits_5m", 0),
+                               "ephemeral_1h_input_tokens": jetons.get("ecrits_1h", 0)},
+            "server_tool_use": {"web_search_requests": jetons.get("recherches", 0)}}
+
+
+def _releve(monkeypatch, *jours):
+    """Le client, le transport doublé : une tranche par liste de résultats."""
+    c, vus = mod.AnthropicAdminClient(api_key="k"), []
+    tranches = [{"starting_at": f"2026-12-0{n}T00:00:00Z", "ending_at": f"2026-12-0{n + 1}T00:00:00Z",
+                 "results": r} for n, r in enumerate(jours, 1)]
+
+    def get(path, params=None):
+        vus.append((path, params))
+        return {"data": tranches, "has_more": False, "next_page": None}
+
+    monkeypatch.setattr(c, "_get", get)
+    return c, vus
+
+
 def test_un_releve_garde_l_usage_d_un_modele_sans_tarif_et_le_nomme(monkeypatch):
     """Son coût est `None`, jamais 0 ni celui d'un voisin ; le total ne compte que les autres."""
-    c = mod.AnthropicAdminClient(api_key="k")
-    monkeypatch.setattr(c, "get_usage", lambda **kw: [
-        {"model": "claude-opus-5-6", "input_tokens": 1_000_000},
-        {"model": "claude-opus-9", "input_tokens": 1_000_000}])
+    c, _ = _releve(monkeypatch, [_resultat("claude-opus-5-6", entree=1_000_000),
+                                 _resultat("claude-opus-9", entree=1_000_000)])
     jours, jour = c.get_daily_summary(), c.get_today_cost()
     assert jours["unpriced_models"] == jour["unpriced_models"] == ["claude-opus-9"]
     assert jours["totals"]["input_tokens"] == jour["input_tokens"] == 2_000_000
@@ -80,6 +102,61 @@ def test_un_releve_garde_l_usage_d_un_modele_sans_tarif_et_le_nomme(monkeypatch)
     assert jours["by_model"]["claude-opus-9"]["estimated_cost_usd"] is None
     assert jour["by_model"]["claude-opus-9"]["cost"] is None
     assert [d["estimated_cost_usd"] for d in jours["daily"]] == [4.0, None]
+
+
+def test_un_releve_lit_les_jetons_de_chaque_tranche(monkeypatch):
+    """Cache compris, une tranche sans usage ne compte pas, et une ligne par jour et par modèle."""
+    c, vus = _releve(monkeypatch,
+                     [_resultat("claude-opus-5-6", entree=1_000_000, sortie=1_000_000, lus=1_000_000,
+                                ecrits_5m=1_000_000, ecrits_1h=1_000_000)],
+                     [], [_resultat("claude-opus-5-6", sortie=1_000_000)])
+    jours, jour = c.get_daily_summary(), c.get_today_cost()
+    assert [p["group_by[]"] for _, p in vus] == [["model", "context_window"]] * 2
+    totaux = dict(jours["totals"])
+    assert totaux.pop("estimated_cost_usd") == jour["estimated_cost_usd"] == pytest.approx(57.2)
+    assert totaux == {"input_tokens": 1_000_000, "output_tokens": 2_000_000,
+                      "cache_read_tokens": 1_000_000, "cache_create_tokens": 2_000_000,
+                      "web_searches": 0}
+    assert [(d["date"], d["model"]) for d in jours["daily"]] == [
+        ("2026-12-01T00:00:00Z", "claude-opus-5-6"), ("2026-12-03T00:00:00Z", "claude-opus-5-6")]
+
+
+def test_un_releve_facture_les_prompts_longs_a_leur_tarif(monkeypatch):
+    c, _ = _releve(monkeypatch, [_resultat("claude-haiku-5-5", entree=1_000_000),
+                                 _resultat("claude-haiku-5-5", "200k-1M", entree=1_000_000)])
+    jours = c.get_daily_summary()
+    assert jours["totals"]["estimated_cost_usd"] == pytest.approx(0.60)
+    assert len(jours["daily"]) == 1 and jours["daily"][0]["input_tokens"] == 2_000_000
+
+
+def test_un_releve_compte_les_recherches_web(monkeypatch):
+    c, _ = _releve(monkeypatch, [_resultat("claude-opus-5-6", entree=1_000_000, recherches=250),
+                                 _resultat("claude-opus-9", recherches=100)])
+    jours = c.get_daily_summary()
+    assert jours["totals"]["web_searches"] == 350
+    assert jours["totals"]["estimated_cost_usd"] == pytest.approx(4.0 + 2.5)
+    assert jours["by_model"]["claude-opus-9"]["estimated_cost_usd"] is None
+    assert c.get_today_cost()["estimated_cost_usd"] == pytest.approx(6.5)
+
+
+def test_une_reponse_sans_data_leve_au_lieu_de_valoir_zero(monkeypatch):
+    c = mod.AnthropicAdminClient(api_key="k")
+    monkeypatch.setattr(c, "_get", lambda path, params=None: {"has_more": False})
+    with pytest.raises(KeyError):
+        c.get_daily_summary()
+
+
+def test_l_estimation_distingue_le_cache_d_une_heure_et_compte_les_recherches():
+    cost = mod.AnthropicAdminClient.estimate_cost
+    assert cost("claude-opus-5-6", 0, 0, 0, 1_000_000) == pytest.approx(5.0)
+    assert cost("claude-opus-5-6", 0, 0, cache_create_1h_tokens=1_000_000) == pytest.approx(8.0)
+    assert cost("claude-opus-5-6", 0, 0, web_searches=1000) == pytest.approx(10.0)
+
+
+def test_un_releve_a_une_autre_forme_leve_au_lieu_de_compter_zero(monkeypatch):
+    c, _ = _releve(monkeypatch, [{"model": "claude-opus-5-6", "context_window": None, "input_tokens": 5}])
+    with pytest.raises(KeyError):
+        c.get_daily_summary()
 
 
 def test_lecture_de_cache_au_tarif_du_modele():

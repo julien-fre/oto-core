@@ -70,9 +70,17 @@ MODEL_ALIASES = {
     "claude-sonnet-4-0":        "claude-sonnet-4",
 }
 
-# Cache : écriture (5 min) = 1,25x l'entrée ; lecture = 0,1x, sauf `cache_read` du modèle.
+# Cache : écriture = 1,25x l'entrée (5 min) ou 2x (1 h) ; lecture = 0,1x, sauf `cache_read` du modèle.
 CACHE_WRITE_MULTIPLIER = 1.25
+CACHE_WRITE_1H_MULTIPLIER = 2.0
 CACHE_READ_MULTIPLIER = 0.10
+
+# Une recherche web, en plus des jetons qu'elle apporte ; la lecture d'une page n'a pas de prix propre.
+WEB_SEARCH_PRICE = 0.01
+
+
+#: `context_window` d'un relevé : requêtes au-dessus du seuil de prompt long de leur modèle.
+LONG_CONTEXT = "200k-1M"
 
 
 class UnpricedModel(ValueError):
@@ -95,7 +103,7 @@ def _get_model_pricing(model: str) -> dict:
 
 def _estimate_cost(model: str, input_tokens: int, output_tokens: int,
                    cache_read_tokens: int = 0, cache_create_tokens: int = 0,
-                   long_prompt: bool = False) -> float:
+                   long_prompt: bool = False, cache_create_1h_tokens: int = 0) -> float:
     """Coût estimé en USD. `long_prompt` se DÉCLARE, il ne se déduit pas des jetons : le
     seuil porte sur une requête, et ces comptes en agrègent souvent beaucoup."""
     p = _get_model_pricing(model)
@@ -108,17 +116,43 @@ def _estimate_cost(model: str, input_tokens: int, output_tokens: int,
         + output_tokens * output_price
         + cache_read_tokens * input_price * p.get("cache_read", CACHE_READ_MULTIPLIER)
         + cache_create_tokens * input_price * CACHE_WRITE_MULTIPLIER
+        + cache_create_1h_tokens * input_price * CACHE_WRITE_1H_MULTIPLIER
     ) / 1_000_000
     return cost
 
 
-def _cost_or_none(model: str, *tokens: int) -> Optional[float]:
-    """Le coût d'une ligne d'un relevé, `None` si son modèle n'a pas de tarif : un seul modèle
-    inconnu ne rend pas illisible l'usage des autres. Le relevé le nomme (`unpriced_models`)."""
-    try:
-        return _estimate_cost(model, *tokens)
-    except UnpricedModel:
-        return None
+def _usage_rows(buckets: list) -> List[Dict[str, Any]]:
+    """Une ligne par tranche et par modèle d'un relevé groupé par `model` et `context_window`.
+
+    Les jetons sont dans `results[]` de chaque tranche ; une tranche sans usage a une liste vide.
+    `context_window` « 200k-1M » veut dire : au-dessus du seuil de prompt long du modèle, quel
+    qu'il soit. `cost` est `None` si le modèle n'a pas de tarif : un seul modèle inconnu ne rend
+    pas illisible l'usage des autres. Un champ de jetons absent lève, il ne vaut pas zéro."""
+    rows: Dict[tuple, Dict[str, Any]] = {}
+    for bucket in buckets:
+        for result in bucket["results"]:
+            model = result["model"]
+            row = rows.setdefault((bucket["starting_at"], model), {
+                "date": bucket["starting_at"], "model": model, "input_tokens": 0,
+                "output_tokens": 0, "cache_read_tokens": 0, "cache_create_tokens": 0,
+                "web_searches": 0, "cost": 0.0})
+            inp, out = result["uncached_input_tokens"], result["output_tokens"]
+            read, created = result["cache_read_input_tokens"], result["cache_creation"]
+            write_5m = created["ephemeral_5m_input_tokens"]
+            write_1h = created["ephemeral_1h_input_tokens"]
+            row["input_tokens"] += inp
+            row["output_tokens"] += out
+            row["cache_read_tokens"] += read
+            row["cache_create_tokens"] += write_5m + write_1h
+            searches = result["server_tool_use"]["web_search_requests"]
+            row["web_searches"] += searches
+            try:
+                row["cost"] += searches * WEB_SEARCH_PRICE + _estimate_cost(
+                    model, inp, out, read, write_5m, cache_create_1h_tokens=write_1h,
+                    long_prompt=result["context_window"] == LONG_CONTEXT)
+            except UnpricedModel:
+                row["cost"] = None
+    return list(rows.values())
 
 
 class AnthropicAdminClient:
@@ -168,7 +202,7 @@ class AnthropicAdminClient:
         all_data = []
         while True:
             result = self._get(path, params)
-            all_data.extend(result.get("data", []))
+            all_data.extend(result["data"])  # une autre forme lève, elle ne vaut pas zéro
             if not result.get("has_more"):
                 break
             params["page"] = result["next_page"]
@@ -278,8 +312,9 @@ class AnthropicAdminClient:
         """
         Get a daily summary with usage and estimated costs by model.
 
-        Costs use the standard rates: for Claude Haiku 5.5, requests over 100,000 prompt
-        tokens cost more and cannot be told apart in a daily total.
+        Costs use the list prices, long prompts of Claude Haiku 5.5, one-hour cache writes and
+        web searches included; batch, priority, fast mode and regional rates are not applied.
+        The API returns a day once it is over (UTC): today is not in it.
 
         A model without a known price keeps its tokens, has a cost of None, is left out of
         the total cost and is named in 'unpriced_models'.
@@ -298,7 +333,7 @@ class AnthropicAdminClient:
             starting_at=starting_at,
             ending_at=ending_at,
             bucket_width="1d",
-            group_by=["model"],
+            group_by=["model", "context_window"],
         )
 
         totals = {
@@ -306,23 +341,21 @@ class AnthropicAdminClient:
             "output_tokens": 0,
             "cache_read_tokens": 0,
             "cache_create_tokens": 0,
+            "web_searches": 0,
             "estimated_cost_usd": 0.0,
         }
         by_model = {}
         daily = []
 
-        for bucket in data:
-            model = bucket.get("model", "unknown")
-            inp = bucket.get("input_tokens", 0)
-            out = bucket.get("output_tokens", 0)
-            cache_read = bucket.get("input_cached_tokens", 0)
-            cache_create = bucket.get("input_cache_creation_tokens", 0)
-            cost = _cost_or_none(model, inp, out, cache_read, cache_create)
+        for row in _usage_rows(data):
+            model, inp, out, cost = row["model"], row["input_tokens"], row["output_tokens"], row["cost"]
+            cache_read, cache_create = row["cache_read_tokens"], row["cache_create_tokens"]
 
             totals["input_tokens"] += inp
             totals["output_tokens"] += out
             totals["cache_read_tokens"] += cache_read
             totals["cache_create_tokens"] += cache_create
+            totals["web_searches"] += row["web_searches"]
             totals["estimated_cost_usd"] += cost or 0.0
 
             by_model.setdefault(model, {
@@ -335,12 +368,13 @@ class AnthropicAdminClient:
                 by_model[model]["estimated_cost_usd"] += cost
 
             daily.append({
-                "date": bucket.get("bucket_start_time", ""),
+                "date": row["date"],
                 "model": model,
                 "input_tokens": inp,
                 "output_tokens": out,
                 "cache_read_tokens": cache_read,
                 "cache_create_tokens": cache_create,
+                "web_searches": row["web_searches"],
                 "estimated_cost_usd": None if cost is None else round(cost, 6),
             })
 
@@ -359,7 +393,8 @@ class AnthropicAdminClient:
 
     def get_today_cost(self) -> Dict[str, Any]:
         """Get today's usage and estimated cost. A model without a known price has a cost of
-        None, is left out of the total cost and is named in 'unpriced_models'."""
+        None, is left out of the total cost and is named in 'unpriced_models'. The API returns
+        an hour once it is over: the current one is not in it."""
         now = datetime.now(timezone.utc)
         starting_at = now.strftime("%Y-%m-%dT00:00:00Z")
         ending_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -368,7 +403,7 @@ class AnthropicAdminClient:
             starting_at=starting_at,
             ending_at=ending_at,
             bucket_width="1h",
-            group_by=["model"],
+            group_by=["model", "context_window"],
         )
 
         total_cost = 0.0
@@ -376,13 +411,8 @@ class AnthropicAdminClient:
         total_output = 0
         by_model = {}
 
-        for bucket in data:
-            model = bucket.get("model", "unknown")
-            inp = bucket.get("input_tokens", 0)
-            out = bucket.get("output_tokens", 0)
-            cache_read = bucket.get("input_cached_tokens", 0)
-            cache_create = bucket.get("input_cache_creation_tokens", 0)
-            cost = _cost_or_none(model, inp, out, cache_read, cache_create)
+        for row in _usage_rows(data):
+            model, inp, out, cost = row["model"], row["input_tokens"], row["output_tokens"], row["cost"]
 
             total_cost += cost or 0.0
             total_input += inp
@@ -411,7 +441,8 @@ class AnthropicAdminClient:
     @staticmethod
     def estimate_cost(model: str, input_tokens: int, output_tokens: int,
                       cache_read_tokens: int = 0, cache_create_tokens: int = 0,
-                      long_prompt: bool = False) -> float:
+                      long_prompt: bool = False, cache_create_1h_tokens: int = 0,
+                      web_searches: int = 0) -> float:
         """
         Estimate cost in USD for given token counts (no API call needed).
 
@@ -420,9 +451,11 @@ class AnthropicAdminClient:
             input_tokens: Number of input tokens
             output_tokens: Number of output tokens
             cache_read_tokens: Cached input tokens read
-            cache_create_tokens: Cache creation tokens
+            cache_create_tokens: Tokens written to the five-minute cache
             long_prompt: True if these are the tokens of requests whose prompt exceeded
                 100,000 tokens each (Claude Haiku 5.5 costs more above that)
+            cache_create_1h_tokens: Tokens written to the one-hour cache, which costs more
+            web_searches: Number of web searches
 
         Returns:
             Estimated cost in USD
@@ -431,4 +464,5 @@ class AnthropicAdminClient:
             UnpricedModel: no known price for this model
         """
         return _estimate_cost(model, input_tokens, output_tokens,
-                              cache_read_tokens, cache_create_tokens, long_prompt)
+                              cache_read_tokens, cache_create_tokens, long_prompt,
+                              cache_create_1h_tokens) + web_searches * WEB_SEARCH_PRICE
