@@ -21,6 +21,7 @@ protocol, never whose application it is.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Optional
 from urllib.parse import urlencode
@@ -28,6 +29,7 @@ from urllib.parse import urlencode
 import requests
 
 from ..common.credentials import require
+from ..common.url_guard import pinned_session
 from ..http.client import refuse_redirect
 
 AUTHORIZE_URL = "https://login.sellsy.com/oauth2/authorization"
@@ -80,10 +82,11 @@ def authorize_url(client_id: str, redirect_uri: str, state: str, code_challenge:
 
 
 def _post(body: dict, *, session: Optional[Any], timeout: int) -> requests.Response:
-    resp = (session or requests).post(
-        TOKEN_URL, json=body, timeout=timeout,
-        allow_redirects=False,  # a 307/308 would replay the secret to another host
-    )
+    with pinned_session() if session is None else nullcontext(session) as http:
+        resp = http.post(
+            TOKEN_URL, json=body, timeout=timeout,
+            allow_redirects=False,  # a 307/308 would replay the secret to another host
+        )
     refuse_redirect(resp)
     return resp
 

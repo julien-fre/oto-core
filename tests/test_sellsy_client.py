@@ -301,15 +301,32 @@ def test_une_307_du_serveur_de_jetons_n_emporte_pas_le_secret(monkeypatch):
 @pytest.mark.parametrize("path", ["opportunities/pipelines/5/steps", "companies/42/contacts",
                                   "credit-notes", "opportunities/pipelines"])
 def test_resource_accepts_numeric_id_segments(path):
-    assert sc.SellsyClient._resource(path) == path
+    assert sc.SellsyClient._resource(path, read=True) == path
+
+
+@pytest.mark.parametrize("path", ["opportunities/pipelines/5/steps", "invoices/5/validate"])
+@pytest.mark.parametrize("call", [
+    lambda c, r: c.create_record(r, {}),
+    lambda c, r: c.update_record(r, 1, {}),
+    lambda c, r: c.patch_record(r, 1, {"a": 1}),
+    lambda c, r: c.delete_record(r, 1),
+    lambda c, r: c.act(r, 1, "validate"),
+    lambda c, r: c.act("invoices", 1, r),
+    lambda c, r: c.set_custom_fields(r, 1, []),
+])
+def test_a_write_names_its_record_in_its_own_argument(monkeypatch, call, path):
+    monkeypatch.setattr(sc.requests.Session, "request", lambda *a, **k: pytest.fail("a request was sent"))
+    with pytest.raises(ValueError):
+        call(_client(), path)
 
 
 @pytest.mark.parametrize("path", ["5/steps", "opportunities//steps", "opportunities/../x",
                                   "opportunities/5/", "/companies", "companies/5.1",
                                   "companies/5a", "companies?x=1", ""])
 def test_resource_still_refuses_escapes(path):
-    with pytest.raises(ValueError):
-        sc.SellsyClient._resource(path)
+    for read in (False, True):
+        with pytest.raises(ValueError):
+            sc.SellsyClient._resource(path, read=read)
 
 
 def test_ref_steps_path_goes_through(capture):

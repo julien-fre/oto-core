@@ -602,6 +602,16 @@ def test_templates_over_settings_pass(mutate):
     check(description, SELLSY)
 
 
+def test_a_setting_cited_by_a_connector_header_only_passes_and_is_carried():
+    """Un réglage `text` cité par un en-tête du connecteur, et par aucune adresse : il est cité (règle 6), et la sortie
+    TypeScript porte l'en-tête en gabarit, que l'hôte résout."""
+    description = _load(SELLSY)
+    description["connector"]["settings"] = [{"name": "org_id", "label": "Org ID", "type": "text", "pattern": "^[0-9]+$"}]
+    description["connector"]["headers"] = {"X-Org-Id": "{org_id}"}
+    source = connector_module(check(description, SELLSY)).source
+    assert '"X-Org-Id": "{org_id}"' in source
+
+
 def test_instance_url_from_the_token_passes_and_is_carried():
     description = _load(SELLSY)
     _consent(description, from_token=["instance_url"])
@@ -640,9 +650,15 @@ def test_instance_url_from_the_token_passes_and_is_carried():
      "auth.identity names 'nope', which is not a function of the connector"),
     (lambda d: (d["connector"].update(auth={"kind": "api_key", "in": "query", "name": "limit", "key": "client_id"})),
      "function list_estimates: query 'limit' is set twice (the authentication and the function)"),
+    (lambda d: (_lucca_like(d), d["connector"].update(headers={"X-Org": "{org}"})),
+     "headers.X-Org cites {org}, which is not a declared setting (domain)"),
+    (lambda d: (_server_like(d), d["connector"].update(headers={"X-Server": "{server}"})),
+     "headers.X-Server cites the url setting {server}: a header cites a choice or text setting"),
+    (lambda d: (_lucca_like(d), d["connector"].update(headers={"X-Org": "{domain"})),
+     "headers.X-Org has a brace outside a {setting} citation"),
 ], ids=["undeclared", "text_at_head", "url_not_at_head", "token_url_undeclared", "unused", "name_twice", "bad_default",
         "urls_on_text", "urls_not_each_choice", "token_from_token", "identity_required_argument", "identity_unknown",
-        "query_key_clash"])
+        "query_key_clash", "header_undeclared", "header_url_setting", "header_lone_brace"])
 def test_account_rules_refuse(mutate, message):
     description = _load(SELLSY)
     mutate(description)
@@ -1381,6 +1397,49 @@ def test_cost_rule_refuses(mutate, message):
         check(description, SELLSY)
 
 
+def _with_units(d, **argument):
+    """`get_estimate` coûtée en deux unités, l'une bornée par un argument entier `max_tokens` (de 1 à 4096 sans
+    `argument`)."""
+    fn = _get_estimate(d)
+    fn["input"]["properties"]["max_tokens"] = {"type": "integer", "minimum": 1, "maximum": 4096, **argument}
+    fn["call"]["query"]["max_tokens"] = "max_tokens"
+    fn["cost"] = {"per": "request", "units": [
+        {"unit": "input_tokens", "worst": 200000, "settle": {"path": "usage.input_tokens"}},
+        {"unit": "output_tokens", "worst": {"argument": "max_tokens", "default": 4096}, "settle": {"path": "usage.output_tokens", "scale": 2}},
+        {"unit": "requests", "worst": 1}]}
+    return fn
+
+
+def test_cost_units_pass_and_are_carried():
+    description = _load(SELLSY)
+    _with_units(description)
+    checked = check(description, SELLSY)
+    source = function_source("sellsy", _get_estimate(checked.data))
+    assert ('  cost: { per: "request", units: [{ unit: "input_tokens", worst: 200000, settle: { path: "usage.input_tokens" } }, '
+            '{ unit: "output_tokens", worst: { argument: "max_tokens", default: 4096 }, settle: { path: "usage.output_tokens", scale: 2 } }, '
+            '{ unit: "requests", worst: 1 }] },\n') in source
+    table = python.declared([checked])["sellsy"]
+    assert table["get_estimate"]["cost"] == _get_estimate(description)["cost"]
+
+
+@pytest.mark.parametrize("mutate, message", [
+    (lambda d: _with_units(d)["cost"]["units"].append({"unit": "input_tokens", "worst": 3}), "cost.units names input_tokens more than once"),
+    (lambda d: _with_units(d)["cost"]["units"][1]["worst"].update(argument="nope"), "worst.argument 'nope' is not an input argument"),
+    (lambda d: _with_units(d, type="number"), "worst.argument 'max_tokens' must be an integer argument bounded"),
+    (lambda d: _with_units(d, minimum=0), "worst.argument 'max_tokens' must be an integer argument bounded"),
+    (lambda d: _with_units(d)["input"]["properties"]["max_tokens"].pop("minimum"), "worst.argument 'max_tokens' must be an integer argument bounded"),
+    (lambda d: _with_units(d)["input"]["properties"]["max_tokens"].pop("maximum"), "worst.argument 'max_tokens' must be an integer argument bounded"),
+    (lambda d: d["functions"][0].update(cost={"per": "request", "units": [{"unit": "tokens", "worst": 10}]}),
+     "a cost in several units (cost.units) is read in the one response of one request: not on a function with pagination"),
+], ids=["unit_twice", "argument_unknown", "argument_not_an_integer", "argument_minimum_zero", "argument_without_minimum",
+        "argument_without_maximum", "units_paginated"])
+def test_cost_units_rule_refuses(mutate, message):
+    description = _load(SELLSY)
+    mutate(description)
+    with pytest.raises(DescriptionError, match=re.escape(message)):
+        check(description, SELLSY)
+
+
 @pytest.mark.parametrize("cost", [
     {"per": "request", "unit": "credits", "settle": {"path": "used"}},
     {"per": "page"},
@@ -1591,11 +1650,16 @@ def test_only_the_declared_files_are_carried():
             if "file" in function.get("output", {}):
                 carried[f"{checked.data['connector']['name']}.{function['name']}"] = function["output"]["file"]["from"]
     assert carried == {"aircall.get_call_recording": "url", "aircall.get_call_voicemail": "url",
-                       "allo.get_call_recording": "url", "fod.urban_get_regulation_text": "body",
+                       "allo.get_call_recording": "url", "brevo.get_template_file": "text",
+                       "fod.urban_get_regulation_text": "body",
                        "gmail.get_attachment": "base64url", "google_drive.download_file": "body",
                        "google_drive.export_file": "body", "mistral.transcribe": "json",
                        "openai.edit_image": "base64", "openai.generate_image": "base64",
                        "threecx.download_recording": "body"}
+
+
+# Un fichier texte : la chaîne de la réponse JSON au chemin `html`.
+TEXT_FILE = {"from": "text", "path": "html", "types": {"txt": ["text/plain"]}, "name": {"template": "estimate-{id}.txt"}}
 
 
 def _paginated_file(d):
@@ -1668,10 +1732,30 @@ def _paginated_file(d):
      "output.file: file_output_not_alone"),
     (lambda d: _rendered(d, **{"from": "json", "path": None, "name": {"template": "estimate-{id}.json"}}),
      "output.file: file_json_types"),
+    (lambda d: _rendered(d, **{**TEXT_FILE, "types": {"pdf": ["application/pdf"]}, "name": {"template": "e-{id}.pdf"}}),
+     "output.file: file_text_types: every type of a text file is text/* or application/json"),
+    (lambda d: _rendered(d, **{**TEXT_FILE, "types": {"txt": ["text/plain", "application/octet-stream"]}}),
+     "output.file: file_text_types"),
+    (lambda d: _rendered(d, **{**TEXT_FILE, "max_bytes": 4194305}),
+     "output.file: file_text_max_bytes: max_bytes is 4194304 at most with from: text"),
+    (lambda d: _rendered(d, **{**TEXT_FILE, "auth": "none", "types": {"pdf": ["application/pdf"]}}),
+     "output.file: file_auth_not_url"),
+    (lambda d: _rendered(d, **{**TEXT_FILE, "types": {"txt": ["text/plain"], "html": ["text/html"]}}),
+     "output.file.types: 'text/html' is a type a browser renders as a page or runs"),
+    (lambda d: _rendered(d, **{**TEXT_FILE, "types": {"svg": ["image/svg+xml"]}, "name": {"template": "e-{id}.svg"}}),
+     "output.file: file_text_types"),
+    (lambda d: _rendered(d, **{**TEXT_FILE, "types": {"xml": ["text/xml"]}, "name": {"template": "e-{id}.xml"}}),
+     "output.file.types: 'text/xml' is a type a browser renders as a page or runs"),
+    (lambda d: _rendered(d, **{**TEXT_FILE, "name": {"header": "Content-Disposition", "template": "e-{id}.txt"}}),
+     "output.file.name.header is only for from: body or url"),
+    (lambda d: _rendered(d, **{**TEXT_FILE, "name": {"template": "estimate-{id}.md"}}),
+     "output.file.name.template must end with a declared extension (.txt)"),
 ], ids=["with_schema", "with_items", "with_strip", "with_keep", "with_projection", "paginated", "url_without_path",
         "base64_without_path", "body_with_path", "auth_with_body", "auth_with_base64", "json_with_auth", "json_with_types",
         "json_template_pdf", "json_template_upper_case", "json_named_by_header", "json_named_by_field",
         "json_max_bytes_beyond_4_mb", "json_template_unknown_argument", "json_with_strip", "json_types_without_path",
+        "text_type_pdf", "text_type_octet_stream", "text_max_bytes_beyond_4_mb", "text_with_auth", "text_type_html",
+        "text_type_svg", "text_type_xml", "text_named_by_header", "text_template_undeclared_extension",
         "header_with_base64",
         "header_with_base64url", "name_path_with_body", "template_optional_argument", "template_unknown_argument",
         "template_undeclared_extension", "template_without_extension", "template_extension_from_argument",
@@ -1779,6 +1863,27 @@ def test_a_json_file_carries_its_path_its_bound_and_admits_expect():
             'maxBytes: 4194304 } },\n') in source
 
 
+def test_a_text_file_is_carried_with_its_types_and_its_4_mb_default():
+    from fabrique import python
+
+    description = _load(SELLSY)
+    _rendered(description, **{**TEXT_FILE, "path": None, "name": {"path": "name", "template": "estimate-{id}.txt"}})
+    checked = check(description, SELLSY)
+    source = function_source("sellsy", _get_estimate(checked.data))
+    assert ('  output: { file: { from: "text", types: {"txt": ["text/plain"]}, name: { path: "name", '
+            'template: "estimate-{id}.txt" }, maxBytes: 4194304 } },\n') in source
+    assert python.declared([checked])["sellsy"]["get_estimate"]["file"] == {
+        "from": "text", "types": {"txt": ["text/plain"]}, "name": {"path": "name", "template": "estimate-{id}.txt"},
+        "max_bytes": 4194304}
+
+
+def test_a_text_file_needs_types():
+    description = _load(SELLSY)
+    _rendered(description, **{**TEXT_FILE, "types": None})
+    with pytest.raises(DescriptionError, match="does not match the description schema"):
+        check(description, SELLSY)
+
+
 def test_a_json_file_needs_no_types_but_every_other_file_does():
     description = _load(SELLSY)
     _rendered(description, **{"from": "body", "path": None, "types": None})
@@ -1798,13 +1903,14 @@ def test_file_cases_cover_the_format():
     loaded = file_cases.load()
     functions = [case["function"] for case in loaded.cases]
     files = [f["output"]["file"] for f in functions]
-    assert {f["from"] for f in files} == {"body", "url", "base64", "base64url", "json"}
+    assert {f["from"] for f in files} == {"body", "url", "base64", "base64url", "json", "text"}
     assert {f.get("auth", "none") for f in files if f["from"] == "url"} == {"none", "account"}
     assert {case["refusal"] for case in loaded.cases if "refusal" in case} == FILE_REFUSALS
     assert file_cases.REFUSALS == tuple(sorted(FILE_REFUSALS))
     assert {r["refusal"] for r in loaded.refused} == set(file_cases.DECLARATION_REFUSALS)
     assert file_cases.DECLARATION_REFUSALS == ("file_output_not_alone", "file_auth_not_url", "file_json_types",
-                                               "file_json_name", "file_json_max_bytes", "file_name_prefix_not_constant",
+                                               "file_json_name", "file_json_max_bytes", "file_text_types",
+                                               "file_text_max_bytes", "file_name_prefix_not_constant",
                                                "file_name_optional", "file_name_not_text", "file_name_unbounded",
                                                "file_name_too_long")
     names = {case["name"] for case in loaded.cases}
@@ -1813,8 +1919,10 @@ def test_file_cases_cover_the_format():
                      "html_under_200_refused", "octet_stream_admitted", "url_absent", "url_empty", "url_http",
                      "url_foreign_origin_under_account", "download_403", "base64_unreadable", "json_whole_answer",
                      "json_branch_at_path", "json_path_absent", "json_path_empty_text", "json_beyond_the_bound",
-                     "json_numbers_as_the_host_writes_them", "name_copied_accepted", "name_copied_undeclared_extension",
-                     "name_copied_upper_case_extension", "name_copied_reduced_to_its_last_segment"):
+                     "json_numbers_as_the_host_writes_them", "text_branch_written_as_is", "text_path_absent",
+                     "text_path_a_number", "text_beyond_the_bound", "text_whole_answer_a_string", "name_copied_accepted",
+                     "name_copied_undeclared_extension", "name_copied_upper_case_extension",
+                     "name_copied_reduced_to_its_last_segment"):
         assert expected in names, expected
 
 
@@ -1847,6 +1955,8 @@ def _refused_file(data, name):
     (lambda d: _file_case(d, "name_by_template")["function"].pop("output"), "a case function renders a file"),
     (lambda d: _file_case(d, "json_whole_answer")["file"].pop("text"), "the file of a function with from: json says its bytes"),
     (lambda d: _file_case(d, "json_whole_answer")["file"].update(size=3), "file.size is not the size of file.text"),
+    (lambda d: _file_case(d, "text_branch_written_as_is")["file"].pop("text"),
+     "the file of a function with from: text says its bytes"),
     (lambda d: next(r for r in d["refused"] if r["name"] == "json_with_types").update(refusal="file_json_name"),
      "refused function json_with_types: the fabrique answers file_json_types, the file says file_json_name"),
     (lambda d: next(r for r in d["refused"] if r["name"] == "json_with_types")["function"]["output"]["file"].pop("types"),
@@ -1862,7 +1972,7 @@ def _refused_file(data, name):
     (lambda d: d.update(refused=[r for r in d["refused"] if r["refusal"] != "file_json_max_bytes"]),
      "no refused function for file_json_max_bytes"),
 ], ids=["rule_17", "unknown_refusal", "no_outcome", "no_answer", "download_without_url", "no_file", "json_without_text",
-        "json_size_not_text", "refused_other_code", "refused_accepted", "refused_off_schema", "refused_by_another_rule",
+        "json_size_not_text", "text_without_text", "refused_other_code", "refused_accepted", "refused_off_schema", "refused_by_another_rule",
         "refused_first_by_another_rule",
         "refused_code_missing"])
 def test_a_file_case_is_checked_like_a_description(tmp_path, mutate, message):

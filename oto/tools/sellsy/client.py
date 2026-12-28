@@ -45,8 +45,10 @@ from typing import Any, Callable, Dict, List, Optional
 
 import requests
 
+from ..common.plain_path import plain_path
 from ..common.credentials import require
 from ..common import raise_for_upstream
+from ..common.path_segment import path_segment as seg
 from ..common.errors import UpstreamHTTPError, retry_after_seconds
 from . import auth as sellsy_auth
 from ._retry import (RetryPolicy, SellsyQuotaExhausted, decide, read_quota)
@@ -56,10 +58,12 @@ from ._retry import (RetryPolicy, SellsyQuotaExhausted, decide, read_quota)
 # account's token (the backend serves several orgs in the same process).
 _TOKEN_CACHE: Dict[str, tuple] = {}
 
-# A resource path, as Sellsy names them (`credit-notes`, `calendar-events`), whose
-# segments after the first may be a numeric id (`opportunities/pipelines/5/steps`).
+# A resource path, as Sellsy names them (`credit-notes`, `calendar-events`).
 # Shape guardrail: never a dot, an empty segment or an escape out of the path.
-_RESOURCE_RE = re.compile(r"^[a-z][a-z0-9-]*(/([a-z][a-z0-9-]*|[0-9]+))*$")
+_RESOURCE_RE = re.compile(r"[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*")
+# The same for a read, whose segments after the first may be a numeric id
+# (`opportunities/pipelines/5/steps`). A write names its record in its own argument.
+_READ_RESOURCE_RE = re.compile(r"[a-z][a-z0-9-]*(/([a-z][a-z0-9-]*|[0-9]+))*")
 
 
 class SellsyClient:
@@ -170,7 +174,7 @@ class SellsyClient:
           (`idempotent=None` = decided by the method; a POST that only reads, like
           `/search`, passes `True`), within `self.retry` (`_retry.py`).
         """
-        url = f"{self.BASE_URL}/{path.lstrip('/')}"
+        url = f"{self.BASE_URL}/{plain_path(path.removeprefix('/'), 'path')}"
         retries: Dict[str, int] = {}
         waited = 0.0
         while True:
@@ -197,7 +201,7 @@ class SellsyClient:
                 policy=self.retry, rand=self._rand)
             if decision.wait is None:
                 if resp.status_code == 429:
-                    raise self._quota_error(path.lstrip('/'), method, decision)
+                    raise self._quota_error(url, method, decision)
                 break
             retries[decision.kind] = retries.get(decision.kind, 0) + 1
             self._sleep(decision.wait)
@@ -207,7 +211,7 @@ class SellsyClient:
         raise_for_upstream(resp, service="sellsy")
         return resp.json() if resp.content else {}
 
-    def _quota_error(self, path: str, method: str, decision) -> SellsyQuotaExhausted:
+    def _quota_error(self, url: str, method: str, decision) -> SellsyQuotaExhausted:
         window = decision.window
         if window in ("day", "month"):
             adj = "daily" if window == "day" else "monthly"
@@ -228,7 +232,7 @@ class SellsyClient:
             detail = "Sellsy API quota exhausted, retries used up"
         return SellsyQuotaExhausted(
             429, {"message": detail, "remaining": dict(self.last_quota)},
-            service="sellsy", method=method, url=f"{self.BASE_URL}/{path}",
+            service="sellsy", method=method, url=url,
             retry_after=decision.retry_after, window=window)
 
     def _read_quota(self, resp) -> None:
@@ -259,10 +263,11 @@ class SellsyClient:
         return out
 
     @staticmethod
-    def _resource(resource: str) -> str:
-        if not _RESOURCE_RE.match(resource or ""):
+    def _resource(resource: str, name: str = "resource", *, read: bool = False) -> str:
+        shape = _READ_RESOURCE_RE if read else _RESOURCE_RE
+        if not shape.fullmatch(resource or ""):
             raise ValueError(f"invalid Sellsy resource name: {resource!r}")
-        return resource
+        return seg(resource, name, slashes="kept")
 
     def _listing_params(self, *, limit=None, offset=None, order=None,
                         direction=None, fields=None, embed=None,
@@ -295,7 +300,7 @@ class SellsyClient:
 
         Returns: `{pagination: {limit, count, total, offset}, data: [...]}`.
         """
-        return self.request("GET", self._resource(resource),
+        return self.request("GET", self._resource(resource, read=True),
                             params=self._listing_params(
                                 limit=limit, offset=offset, order=order,
                                 direction=direction, fields=fields, embed=embed,
@@ -363,7 +368,7 @@ class SellsyClient:
                    fields: Optional[List[str]] = None,
                    embed: Optional[List[str]] = None) -> dict:
         """`GET /{resource}/{id}` — the full record of an object."""
-        return self.request("GET", f"{self._resource(resource)}/{record_id}",
+        return self.request("GET", f"{self._resource(resource, read=True)}/{seg(record_id, 'record_id')}",
                             params={"field": fields, "embed": embed})
 
     def create_record(self, resource: str, payload: dict, *,
@@ -381,7 +386,7 @@ class SellsyClient:
     def update_record(self, resource: str, record_id: Any, payload: dict, *,
                       embed: Optional[List[str]] = None) -> dict:
         """`PUT /{resource}/{id}` — update (provided fields only)."""
-        return self.request("PUT", f"{self._resource(resource)}/{record_id}",
+        return self.request("PUT", f"{self._resource(resource)}/{seg(record_id, 'record_id')}",
                             json=payload, params={"embed": embed})
 
     def patch_record(self, resource: str, record_id: Any, payload: dict, *,
@@ -391,13 +396,13 @@ class SellsyClient:
         Sellsy requires `only[]` = the fields being written; defaults to the
         payload's keys.
         """
-        return self.request("PATCH", f"{self._resource(resource)}/{record_id}",
+        return self.request("PATCH", f"{self._resource(resource)}/{seg(record_id, 'record_id')}",
                             json=payload,
                             params={"only": list(only or payload)})
 
     def delete_record(self, resource: str, record_id: Any) -> dict:
         """`DELETE /{resource}/{id}` — deletion."""
-        return self.request("DELETE", f"{self._resource(resource)}/{record_id}")
+        return self.request("DELETE", f"{self._resource(resource)}/{seg(record_id, 'record_id')}")
 
     # --- sub-resources & actions -------------------------------------------
 
@@ -409,7 +414,7 @@ class SellsyClient:
         E.g. contacts of a company, payments of an invoice, credit notes of an invoice.
         """
         return self.request(
-            "GET", f"{self._resource(resource)}/{record_id}/{self._resource(sub)}",
+            "GET", f"{self._resource(resource, read=True)}/{seg(record_id, 'record_id')}/{self._resource(sub, 'sub', read=True)}",
             params={"limit": limit, "offset": offset, "embed": embed})
 
     def act(self, resource: str, record_id: Any, action: str, *,
@@ -427,13 +432,13 @@ class SellsyClient:
             payload = {}
         return self.request(
             method,
-            f"{self._resource(resource)}/{record_id}/{self._resource(action)}",
+            f"{self._resource(resource)}/{seg(record_id, 'record_id')}/{self._resource(action, 'action')}",
             json=payload)
 
     def get_custom_fields(self, resource: str, record_id: Any) -> dict:
         """`GET /{resource}/{id}/custom-fields` — custom fields of the record."""
         return self.request(
-            "GET", f"{self._resource(resource)}/{record_id}/custom-fields")
+            "GET", f"{self._resource(resource, read=True)}/{seg(record_id, 'record_id')}/custom-fields")
 
     def set_custom_fields(self, resource: str, record_id: Any,
                           values: List[dict]) -> dict:
@@ -444,20 +449,20 @@ class SellsyClient:
                 from `GET /custom-fields` (the account's reference list).
         """
         return self.request(
-            "PUT", f"{self._resource(resource)}/{record_id}/custom-fields",
+            "PUT", f"{self._resource(resource)}/{seg(record_id, 'record_id')}/custom-fields",
             json={"custom_fields": values})
 
     def link_contact_to_company(self, company_id: Any, contact_id: Any, *,
                                 payload: Optional[dict] = None) -> dict:
         """`POST /companies/{id}/contacts/{contactId}` — attaches a contact."""
-        return self.request("POST", f"companies/{company_id}/contacts/{contact_id}",
+        return self.request("POST", f"companies/{seg(company_id, 'company_id')}/contacts/{seg(contact_id, 'contact_id')}",
                             json=payload or {})
 
     def unlink_contact_from_company(self, company_id: Any,
                                     contact_id: Any) -> dict:
         """`DELETE /companies/{id}/contacts/{contactId}` — detaches a contact."""
         return self.request(
-            "DELETE", f"companies/{company_id}/contacts/{contact_id}")
+            "DELETE", f"companies/{seg(company_id, 'company_id')}/contacts/{seg(contact_id, 'contact_id')}")
 
     # --- cross-object search & reference data -------------------------------
 
@@ -483,5 +488,5 @@ class SellsyClient:
                 `individual`, `contact`, `opportunity`, `invoice`…).
         """
         return self.request("GET",
-                            f"smart-tags/{self._resource(linked_type)}/autocomplete",
+                            f"smart-tags/{self._resource(linked_type, 'linked_type')}/autocomplete",
                             params={"autocomplete": autocomplete})
