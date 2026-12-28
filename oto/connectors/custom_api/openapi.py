@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -39,14 +40,15 @@ import requests
 import yaml
 from jsonschema import Draft202012Validator
 
-from oto.tools.common.url_guard import assert_public_https_url
+from oto.tools.common.request_headers import reserved_header
+from oto.tools.common.url_guard import PinRefused, assert_public_https_url, pinned_session, require_guarded
 
 from . import problems as p
 from .naming import class_of, confirmation, identifier
 from .openapi_connector import COOKIE_PARAMETER, propose
 from .openapi_refs import RefRefused, example_of, inline, resolve
 from .problems import Problem
-from .profile import FORBIDDEN_HEADERS, MAX_FUNCTIONS
+from .profile import IDENTITY_HEADERS, MAX_FUNCTIONS
 
 MAX_BYTES = 5 * 1024 * 1024
 METHODS = ("get", "post", "put", "patch", "delete")
@@ -97,21 +99,36 @@ def parse(document: Any) -> dict:
     return document
 
 
+#: The one message of an address refused, before the request or at the connection: it names neither the host nor an
+#: address, nor the reason.
+ADDRESS_REFUSED = "the address is refused: it is not a public https address"
+
+
 def read_url(url: str, *, session: Optional[requests.Session] = None) -> str:
-    """The text of the document at `url`, read without following a redirect, 5 MB at most."""
+    """The text of the document at `url`, read without following a redirect, 5 MB at most, through `session` when the
+    consumer supplies one whose transport guards its connections (`oto.tools.common.url_guard.require_guarded`), else
+    through the pinned transport (`oto.tools.common.url_guard.pinned_session`). A refused address raises
+    `OpenAPIRefused` with one message (`ADDRESS_REFUSED`), whatever the cause."""
     try:
         assert_public_https_url(url)
-    except ValueError as refused:
-        raise OpenAPIRefused(NOT_A_DOCUMENT, f"the address is refused: {refused}") from refused
-    response = (session or requests.Session()).get(url, allow_redirects=False, timeout=URL_TIMEOUT, stream=True)
-    with response:
-        if response.status_code != 200:
-            raise OpenAPIRefused(NOT_A_DOCUMENT, f"the address answered HTTP {response.status_code}, not the document")
-        body = b""
-        for chunk in response.iter_content(64 * 1024):
-            body += chunk
-            if len(body) > MAX_BYTES:
-                raise OpenAPIRefused(TOO_LARGE, f"the document weighs more than {MAX_BYTES // (1024 * 1024)} MB")
+    except ValueError:
+        raise OpenAPIRefused(NOT_A_DOCUMENT, ADDRESS_REFUSED) from None
+    if session is not None:
+        require_guarded(session, url)
+    with pinned_session() if session is None else nullcontext(session) as http:
+        try:
+            response = http.get(url, allow_redirects=False, timeout=URL_TIMEOUT, stream=True)
+        except PinRefused:
+            raise OpenAPIRefused(NOT_A_DOCUMENT, ADDRESS_REFUSED) from None
+        with response:
+            if response.status_code != 200:
+                raise OpenAPIRefused(NOT_A_DOCUMENT,
+                                     f"the address answered HTTP {response.status_code}, not the document")
+            body = b""
+            for chunk in response.iter_content(64 * 1024):
+                body += chunk
+                if len(body) > MAX_BYTES:
+                    raise OpenAPIRefused(TOO_LARGE, f"the document weighs more than {MAX_BYTES // (1024 * 1024)} MB")
     return body.decode("utf-8", errors="replace")
 
 
@@ -259,7 +276,12 @@ def parts(document: dict, path: str, method: str, item: dict, operation: dict, l
                 raise _Skip(COOKIE_PARAMETER, f"the cookie {api_name!r} is required")
             deduced.append({"path": f"cookie.{api_name}", "value": None, "why": "an optional cookie is left out"})
             continue
-        if where == "header" and str(api_name).lower() in FORBIDDEN_HEADERS:
+        if where == "header" and reserved_header(str(api_name)):
+            deduced.append(
+                {"path": f"header.{api_name}", "value": None, "why": "it routes or frames the request"}
+            )
+            continue
+        if where == "header" and str(api_name).lower() in IDENTITY_HEADERS:
             deduced.append(
                 {"path": f"header.{api_name}", "value": None, "why": "the authentication sends it, from the account"}
             )

@@ -109,6 +109,7 @@ COSTS = {
     "search_organizations": CREDITS,
     "enrich_organization": CREDITS,
     "bulk_enrich_organizations": {"per": "item", "items": "domains", "unit": "credits"},
+    "get_job_postings": CREDITS,
     "match_person": CREDITS,
     "bulk_match_people": {"per": "item", "items": "details", "unit": "credits", "settle": {"path": "credits_consumed"}},
     "get_conversation": CREDITS,
@@ -167,7 +168,8 @@ def _client_endpoints() -> dict[str, tuple[str, str]]:
     for name in _public_methods():
         found = re.findall(r'self\._request\(\s*"([A-Z]+)",\s*f?"([^"]+)"', inspect.getsource(getattr(ApolloClient, name)))
         if len(found) == 1:
-            endpoints[name] = (found[0][0], "/" + found[0][1])
+            path = re.sub(r"{seg\((\w+), '\1'\)}", r"{\1}", found[0][1])
+            endpoints[name] = (found[0][0], "/" + path)
     return endpoints
 
 
@@ -231,9 +233,9 @@ def _client_view(sent: tuple) -> tuple:
     return method, url, query, body
 
 
-def test_the_description_is_version_1_2_1_and_passes_the_fabrique():
+def test_the_description_is_version_1_2_2_and_passes_the_fabrique():
     description = _description()
-    assert description["connector"]["version"] == "1.2.1"
+    assert description["connector"]["version"] == "1.2.3"
     check(description, APOLLO)
 
 

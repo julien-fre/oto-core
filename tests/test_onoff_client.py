@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import requests
 
 from oto.tools.common.credentials import MissingCredential
 from oto.tools.common.errors import UpstreamHTTPError
@@ -39,7 +40,7 @@ def sent(monkeypatch):
         seen["calls"].append({"method": method, "url": url, **kwargs, "headers": dict(self.headers)})
         return seen["responses"].pop(0) if seen["responses"] else _Resp()
 
-    monkeypatch.setattr(oc.requests.Session, "request", fake_request)
+    monkeypatch.setattr(requests.Session, "request", fake_request)
     monkeypatch.setattr(oc, "_sleep", seen["waits"].append)
     return seen
 
@@ -164,7 +165,31 @@ def test_a_call_tag_takes_a_hex_colour_and_hidden_only_when_given(cli, sent):
 
 
 def test_an_id_never_leaves_its_path_segment(cli, sent):
-    for bad in ("..", "a/b", "", None, 12):
-        with pytest.raises(ValueError):
-            cli.get_contact(bad, "23423")
+    for call in (cli.get_member, cli.get_number, cli.get_call, cli.get_call_tag,
+                 lambda v: cli.list_thread_messages(v, "23423"),
+                 lambda v: cli.get_contact(v, "23423"),
+                 lambda v: cli.update_contact(v, "23423", PHONE, first_name="Jane"),
+                 lambda v: cli.update_call_tag(v, "Urgent", "#FF0000")):
+        for bad in ("..", "a/b", "", "c-1\n", None, 12):
+            with pytest.raises(ValueError):
+                call(bad)
     assert sent["calls"] == []
+
+
+def test_a_refusal_names_the_argument_never_its_value(cli, sent):
+    for call in (lambda: cli.create_contact("23423", PHONE, email="jane.doe"),
+                 lambda: cli.create_contact("23423", [{"phoneNumber": "jane.doe"}], first_name="J"),
+                 lambda: cli.create_contact("23423", [{"number": "jane.doe"}], first_name="J"),
+                 lambda: cli.create_contact("23423", PHONE, first_name="jane.doe" * 20),
+                 lambda: cli.list_contacts("jane.doe")):
+        with pytest.raises(ValueError) as e:
+            call()
+        assert "jane.doe" not in str(e.value)
+    assert sent["calls"] == []
+
+
+def test_an_unreadable_success_does_not_carry_its_body(cli, sent):
+    sent["responses"].append(_Resp(200, raw=b"jane.doe: hello"))
+    with pytest.raises(OnoffUnreadable) as e:
+        cli.list_contacts("23423")
+    assert "jane.doe" not in str(e.value)

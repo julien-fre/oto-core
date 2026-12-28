@@ -43,6 +43,12 @@ What the caller needs to know, and cannot guess:
 - **Company searches** (main host, `_api/companies.py`): an import of the companies
   matching filters (read back with `get_list`; Pipecorn also requires a `webhook_url`)
   and a preview, on its companies DATABASE. No credit: the company import limits.
+- **The account's searches, lists and personas** (main host, `_api/searches.py`,
+  `_api/lists.py`, `_api/personas.py`): their indexes (free), the status of a search's
+  leads, deleting a search, creating a company list or appending to one (database
+  only, `live: false`), creating, updating and deleting a persona. No credit.
+  `advanced_search` (`_api/search.py`) creates a people search by the full set of
+  database filters (or a persona), read back with `get_search`.
 - **An unreadable answer** (a 2xx whose body is not JSON) raises `PipecornUnreadable`,
   never a `ValueError` that would read as a refused input or key.
 - **Credit errors.** 402 `insufficient_credits` (balance too low, nothing spent), 403
@@ -60,9 +66,13 @@ import requests
 
 from ..common import raise_for_upstream
 from ..common.credentials import require
+from ..common.path_segment import path_segment as seg
 from ..http.client import refuse_redirect
 from ._api.companies import CompaniesMixin
+from ._api.lists import ListsMixin
+from ._api.personas import PersonasMixin
 from ._api.search import SearchMixin
+from ._api.searches import SearchesMixin
 
 BASE_URL = "https://app.pipecorn.com/api/v2"
 SYNC_URL = "https://api.pipecorn.com/v2"
@@ -144,10 +154,11 @@ def without_contacts(answer: Any) -> Any:
     return answer
 
 
-class PipecornClient(SearchMixin, CompaniesMixin):
+class PipecornClient(SearchMixin, CompaniesMixin, SearchesMixin, ListsMixin, PersonasMixin):
     """Pipecorn API v2: waterfall enrichment (synchronous, or submitted then polled),
     profiles, accounts, technologies and job postings, people and company searches in its
-    database (`_api/search.py`, `_api/companies.py`), and the account's balance."""
+    database (`_api/search.py`, `_api/companies.py`), the account's searches, company lists and
+    personas (`_api/searches.py`, `_api/lists.py`, `_api/personas.py`), and the account's balance."""
 
     BASE_URL = BASE_URL
     SYNC_URL = SYNC_URL
@@ -281,8 +292,8 @@ class PipecornClient(SearchMixin, CompaniesMixin):
         ident = enrichment_id.strip() if isinstance(enrichment_id, str) else ""
         if not _ENRICHMENT_ID.match(ident):
             raise ValueError("`enrichment_id` must be the id an enrichment returned "
-                             f"(a UUID); got {enrichment_id!r}.")
-        return self._call("GET", f"{self.BASE_URL}/contacts/{ident}")
+                             "(a UUID).")
+        return self._call("GET", f"{self.BASE_URL}/contacts/{seg(ident, 'enrichment_id')}")
 
     # --- profiles, accounts, technologies, jobs (synchronous, main host) -------
 
@@ -322,7 +333,7 @@ class PipecornClient(SearchMixin, CompaniesMixin):
         if country_code is not None:
             code = str(country_code).strip().upper()
             if not _COUNTRY.match(code):
-                raise ValueError(f"`country_code` must be ISO alpha-2 (FR, US…); got "
+                raise ValueError("`country_code` must be ISO alpha-2 (FR, US…); got "
                                  f"{country_code!r}.")
             body["country_code"] = code
         return self._call("POST", f"{self.BASE_URL}/accounts/single_enrich", json=body,
@@ -371,13 +382,13 @@ class PipecornClient(SearchMixin, CompaniesMixin):
             if values is not None:
                 if isinstance(values, str) or not isinstance(values, (list, tuple)) \
                         or not all(isinstance(v, str) and v.strip() for v in values):
-                    raise ValueError(f"`{name_}` must be a list of texts; got {values!r}.")
+                    raise ValueError(f"`{name_}` must be a list of texts.")
                 body[name_] = [v.strip() for v in values]
         if job_country_codes is not None:
             codes = [str(c).strip().upper() for c in job_country_codes]
             if not codes or not all(_COUNTRY.match(c) for c in codes):
                 raise ValueError("`job_country_codes` must be a non-empty list of ISO "
-                                 f"alpha-2 codes; got {job_country_codes!r}.")
+                                 "alpha-2 codes.")
             body["job_country_codes"] = codes
         return self._call("POST", f"{self.BASE_URL}/accounts/company_hiring", json=body,
                           timeout=timeout)
@@ -422,7 +433,7 @@ class PipecornClient(SearchMixin, CompaniesMixin):
             codes = [str(c).strip().upper() for c in phone_country_codes]
             if not codes or not all(_COUNTRY.match(c) for c in codes):
                 raise ValueError("`phone_country_codes` must be a non-empty list of ISO "
-                                 f"alpha-2 codes (FR, US…); got {phone_country_codes!r}.")
+                                 "alpha-2 codes (FR, US…).")
             body["phone_country_codes"] = codes
         if custom is not None:
             if not isinstance(custom, dict):

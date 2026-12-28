@@ -138,6 +138,23 @@ export const connectorSchema: JsonSchema = {
       "type": "string",
       "pattern": "^[^.\\s]+(\\.[^.\\s]+)*$"
     },
+    "cost_settle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/dotted_path"
+        },
+        "scale": {
+          "description": "The factor from the value read to unit, an integer of two or more: the quantity settled is the value times scale, rounded to six decimals then up to an integer (a cost read in dollars, settled in microdollars: scale 1000000).",
+          "type": "integer",
+          "minimum": 2
+        }
+      }
+    },
     "strip_path": {
       "description": "A key removed from the output, or a path to one: keys separated by dots, each non-empty (call.recording). Relative to each element of items when it is declared, to the whole answer otherwise; a list met on the way is crossed, the rest of the path applying to each of its elements. A key that holds a dot cannot be named.",
       "type": "string",
@@ -231,6 +248,22 @@ export const connectorSchema: JsonSchema = {
             "$ref": "#/$defs/body_map"
           }
         ]
+      }
+    },
+    "token_prefix": {
+      "description": "Text sent before the access token in the Authorization header, its final space included. Absent, \"Bearer \": an API that names another scheme (Zoho-oauthtoken) declares it.",
+      "type": "string",
+      "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+ $"
+    },
+    "connector_headers": {
+      "description": "Header name to a value sent with every request of every function. Never a secret: the file is public. A value may cite settings of the account as {name}, a choice or text setting (a url setting never), resolved at the call like an address template.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9-]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
       }
     },
     "constant_headers": {
@@ -592,8 +625,8 @@ export const connectorSchema: JsonSchema = {
           ]
         },
         "headers": {
-          "description": "Constant headers sent with every request of every function.",
-          "$ref": "#/$defs/constant_headers"
+          "description": "Headers sent with every request of every function: constants, or templates over the settings of the account.",
+          "$ref": "#/$defs/connector_headers"
         },
         "rate_limit": {
           "description": "Highest rate the third party accepts, per credential: at most `requests` requests every `seconds` seconds.",
@@ -936,6 +969,7 @@ export const connectorSchema: JsonSchema = {
             "bearer",
             "basic",
             "oauth2_client_credentials",
+            "oauth2_refresh_token",
             "oauth2_user",
             "oauth2_jwt_bearer",
             "host_delegated",
@@ -1063,6 +1097,9 @@ export const connectorSchema: JsonSchema = {
             "expires_in_default": {
               "type": "integer",
               "minimum": 1
+            },
+            "prefix": {
+              "$ref": "#/$defs/token_prefix"
             }
           },
           "required": [
@@ -1071,6 +1108,70 @@ export const connectorSchema: JsonSchema = {
             "client_auth",
             "client_id",
             "client_secret"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "token_url"
+              ]
+            },
+            {
+              "required": [
+                "token_urls"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A refresh token the account holds, issued to the account's own OAuth client (a self client): the host exchanges it at the token endpoint (grant_type=refresh_token, with the client id and secret) for an access token, kept in memory until it expires. No consent: the three values are entered with the account. invalid_grant, invalid_client or invalid_code (an additional token refusal code, used by a vendor) marks the account credential_rejected.",
+          "properties": {
+            "kind": {
+              "const": "oauth2_refresh_token"
+            },
+            "token_url": {
+              "$ref": "#/$defs/url_template"
+            },
+            "token_urls": {
+              "$ref": "#/$defs/urls_by_setting"
+            },
+            "token_request": {
+              "description": "Body of the token request.",
+              "enum": [
+                "json",
+                "form"
+              ]
+            },
+            "client_auth": {
+              "$ref": "#/$defs/client_auth"
+            },
+            "client_id": {
+              "description": "Credential field.",
+              "$ref": "#/$defs/identifier"
+            },
+            "client_secret": {
+              "description": "Credential field.",
+              "$ref": "#/$defs/identifier"
+            },
+            "refresh_token": {
+              "description": "Credential field, secret: the refresh token of the account.",
+              "$ref": "#/$defs/identifier"
+            },
+            "expires_in_default": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "prefix": {
+              "$ref": "#/$defs/token_prefix"
+            }
+          },
+          "required": [
+            "kind",
+            "token_request",
+            "client_auth",
+            "client_id",
+            "client_secret",
+            "refresh_token"
           ],
           "oneOf": [
             {
@@ -1247,6 +1348,9 @@ export const connectorSchema: JsonSchema = {
               "items": {
                 "$ref": "#/$defs/identifier"
               }
+            },
+            "prefix": {
+              "$ref": "#/$defs/token_prefix"
             }
           },
           "required": [
@@ -1363,6 +1467,9 @@ export const connectorSchema: JsonSchema = {
             "key": {
               "description": "Credential field holding the whole JSON key file of the service account (client_email, private_key, optional private_key_id and token_uri).",
               "$ref": "#/$defs/identifier"
+            },
+            "prefix": {
+              "$ref": "#/$defs/token_prefix"
             }
           },
           "required": [
@@ -1553,17 +1660,18 @@ export const connectorSchema: JsonSchema = {
       },
       "properties": {
         "from": {
-          "description": "Where the bytes are: body, the body of the answer; url, an address the JSON answer holds at path, downloaded at once; base64 or base64url, the bytes encoded in a field of the JSON answer at path; json, the JSON answer itself, or its branch at path, written as JSON (application/json, no types; 4 MB at most, the default; the name a template that ends with .json).",
+          "description": "Where the bytes are: body, the body of the answer; url, an address the JSON answer holds at path, downloaded at once; base64 or base64url, the bytes encoded in a field of the JSON answer at path; json, the JSON answer itself, or its branch at path, written as JSON (application/json, no types; 4 MB at most, the default; the name a template that ends with .json); text, the JSON answer, or its branch at path, which must be a string, written as is in UTF-8 (types of text only; 4 MB at most, the default).",
           "enum": [
             "body",
             "url",
             "base64",
             "base64url",
-            "json"
+            "json",
+            "text"
           ]
         },
         "path": {
-          "description": "Dotted path of the address or of the encoded bytes in the JSON answer, required with url, base64 and base64url, refused with body; with json, the branch of the answer that is the file, the whole answer when absent.",
+          "description": "Dotted path of the address or of the encoded bytes in the JSON answer, required with url, base64 and base64url, refused with body; with json and text, the branch of the answer that is the file, the whole answer when absent.",
           "$ref": "#/$defs/dotted_path"
         },
         "auth": {
@@ -1574,7 +1682,7 @@ export const connectorSchema: JsonSchema = {
           ]
         },
         "types": {
-          "description": "The extensions the function may return, each with the MIME types the third party may announce for it, the first being the type of the kept file. An announced type that is none of those of the retained extension, nor application/octet-stream or binary/octet-stream, nor absent, is refused. Required, except with from: json, which refuses it (its type is application/json).",
+          "description": "The extensions the function may return, each with the MIME types the third party may announce for it, the first being the type of the kept file. An announced type that is none of those of the retained extension, nor application/octet-stream or binary/octet-stream, nor absent, is refused. Required, except with from: json, which refuses it (its type is application/json); with from: text, every type is text/* or application/json, and no announced type is read (the answer is JSON).",
           "type": "object",
           "minProperties": 1,
           "propertyNames": {
@@ -1598,7 +1706,7 @@ export const connectorSchema: JsonSchema = {
           ],
           "properties": {
             "header": {
-              "description": "A header of the answer (of the download for from: url); never with base64.",
+              "description": "A header of the answer (of the download for from: url); never with base64, json or text.",
               "type": "string",
               "pattern": "^[A-Za-z0-9-]+$"
             },
@@ -1613,7 +1721,7 @@ export const connectorSchema: JsonSchema = {
           }
         },
         "max_bytes": {
-          "description": "The largest file, in bytes: from 1 byte to 50 MB (52428800, the ceiling of a file at the host of oto 2), the default; with from: json, 4 MB at most (4194304, that of a JSON answer), the default. An empty file is refused.",
+          "description": "The largest file, in bytes: from 1 byte to 50 MB (52428800, the ceiling of a file at the host of oto 2), the default; with from: json and text, 4 MB at most (4194304, that of a JSON answer), the default. An empty file is refused.",
           "type": "integer",
           "minimum": 1,
           "maximum": 52428800,
@@ -1841,6 +1949,18 @@ export const connectorSchema: JsonSchema = {
             "body_list": {
               "description": "true: the JSON body built (a map, nested or not, with its constants, or the whole-body argument) is sent as the only element of a JSON list, for a vendor whose body is a bare array of one object (rule 23 of the fabrique). Requires a body; never with files.",
               "const": true
+            },
+            "path_slashes": {
+              "description": "Path argument to what its own slashes become (rule 33 of the fabrique). By default a value that holds a slash is refused before anything is sent, as are an empty value, . and .., a percent sign, a backslash and a control character. kept: the value is a path (guides/install), its segments are checked and encoded one by one, its slashes kept. encoded: the value is one segment that holds slashes (a site address, a name a person typed), they are encoded with the rest; only for a service that documents it. refused: a percent sign or a backslash is admitted and encoded, a slash never.",
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "enum": [
+                  "kept",
+                  "encoded",
+                  "refused"
+                ]
+              }
             },
             "headers": {
               "$ref": "#/$defs/argument_map"
@@ -2082,7 +2202,7 @@ export const connectorSchema: JsonSchema = {
           }
         },
         "cost": {
-          "description": "What a call costs. Before the call, its worst case from the arguments: quantity per request sent (request, page: each page of a paginated read is a request; quantity is one when absent), or, per item, the size of the items argument times the size of the times argument, or the sum over the items of the weights of the values each lists (weights). After the call, settle reads the real quantity in the response. Both count the same unit.",
+          "description": "What a call costs. Before the call, its worst case from the arguments: quantity per request sent (request, page: each page of a paginated read is a request; quantity is one when absent), or, per item, the size of the items argument times the size of the times argument, or the sum over the items of the weights of the values each lists (weights). After the call, settle reads the real quantity in the response. Both count the same unit. Or, per request only, several units (units), each with its own worst case and its own settle: tokens in, tokens out, cached tokens, each billed at its own rate.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -2142,19 +2262,54 @@ export const connectorSchema: JsonSchema = {
             },
             "settle": {
               "description": "The real quantity of the call, read to settle it: a finite JSON number of zero or more at path, in unit, in the response of the call, or of its collect function when it is asynchronous. Not on a paginated function.",
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "path"
-              ],
-              "properties": {
-                "path": {
-                  "$ref": "#/$defs/dotted_path"
-                },
-                "scale": {
-                  "description": "The factor from the value read to unit, an integer of two or more: the quantity settled is the value times scale, rounded to six decimals then up to an integer (a cost read in dollars, settled in microdollars: scale 1000000).",
-                  "type": "integer",
-                  "minimum": 2
+              "$ref": "#/$defs/cost_settle"
+            },
+            "units": {
+              "description": "per: request only, exclusive of quantity, unit and settle: the units the call is billed in, each at its own rate (input_tokens, output_tokens, cached_input_tokens), in the vendor's names, each named once (rule 12). Each unit has its own worst case and its own settle; quantities only, never a price.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "unit",
+                  "worst"
+                ],
+                "properties": {
+                  "unit": {
+                    "description": "What the quantity counts, as the vendor names it.",
+                    "$ref": "#/$defs/text"
+                  },
+                  "worst": {
+                    "description": "The worst case of the unit for the call, never under the real quantity: a fixed bound, an integer of one or more (the context window of a model), or the value of an integer argument of the call that bounds it (max_output_tokens), with default, the bound when the argument is absent. The argument is an integer of the input, minimum one or more and a maximum (rule 12).",
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "argument",
+                          "default"
+                        ],
+                        "properties": {
+                          "argument": {
+                            "$ref": "#/$defs/identifier"
+                          },
+                          "default": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "settle": {
+                    "description": "The real quantity of the unit, read in the response of the call; absent, the unit is settled at its worst case.",
+                    "$ref": "#/$defs/cost_settle"
+                  }
                 }
               }
             }
@@ -2230,6 +2385,39 @@ export const connectorSchema: JsonSchema = {
                 "required": [
                   "unit"
                 ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "units"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "per": {
+                    "const": "request"
+                  }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "quantity"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "unit"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "settle"
+                      ]
+                    }
+                  ]
+                }
               }
             }
           ]

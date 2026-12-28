@@ -9,7 +9,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from ._base import _BrevoBase
+from ...connectors.files import FileOut, file_output
+from ..common.integer_id import integer_id
+from ..common import raise_for_upstream
+from ..http.client import refuse_redirect
+from ._base import _BrevoBase, _number
+from ..common.path_segment import path_segment as seg
 
 
 class TransactionalEmailMixin(_BrevoBase):
@@ -83,7 +88,7 @@ class TransactionalEmailMixin(_BrevoBase):
 
     def get_transactional_email_content(self, uuid: str) -> Dict[str, Any]:
         """HTML content of a sent transactional email (`uuid` seen in the logs)."""
-        return self._request("GET", f"/smtp/emails/{uuid}")
+        return self._request("GET", f"/smtp/emails/{seg(uuid, 'uuid')}")
 
     def transactional_events(
         self,
@@ -171,12 +176,26 @@ class TransactionalEmailMixin(_BrevoBase):
     ) -> Dict[str, Any]:
         """Transactional templates. Pass `template_id` to fetch just one."""
         if template_id is not None:
-            return self._request("GET", f"/smtp/templates/{int(template_id)}")
+            return self._request("GET", f"/smtp/templates/{_number(template_id, 'template_id')}")
         params = self._clean({
             "templateStatus": active_only, "limit": min(limit, 1000),
             "offset": offset, "sort": sort,
         })
         return self._request("GET", "/smtp/templates", params=params)
+
+    def get_template_file(self, template_id: int) -> FileOut:
+        """The HTML of one transactional template as a text file (`template-<id>.txt`, text/plain), written as is.
+
+        Raises `UpstreamHTTPError` when Brevo refuses the call (404: unknown template), `FileOutputError` when the
+        file is refused (`file_missing`: no htmlContent; `file_unreadable`: not a text; `file_too_large`: over
+        4 MB)."""
+        ref = integer_id(template_id, 'template_id')
+        resp = self.session.request("GET", f"{self.BASE_URL}/smtp/templates/{ref}", timeout=30,
+                                    allow_redirects=False, stream=True)
+        refuse_redirect(resp)
+        raise_for_upstream(resp, service="brevo")
+        return file_output("brevo", "get_template_file", answer=resp, args={"template_id": ref},
+                           session=self.session, base_url=self.BASE_URL)
 
     def create_template(
         self,
@@ -225,4 +244,4 @@ class TransactionalEmailMixin(_BrevoBase):
             "htmlContent": html_content, "htmlUrl": html_url, "replyTo": reply_to,
             "toField": to_field, "tag": tag, "isActive": is_active,
         })
-        return self._request("PUT", f"/smtp/templates/{int(template_id)}", json=body)
+        return self._request("PUT", f"/smtp/templates/{_number(template_id, 'template_id')}", json=body)

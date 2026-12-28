@@ -30,13 +30,11 @@ from __future__ import annotations
 import re
 import time
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote
-
-import requests
 
 from ..common import raise_for_upstream
 from ..common.credentials import require
-from ..common.url_guard import refuse_redirect
+from ..common.path_segment import path_segment
+from ..common.url_guard import pinned_session, refuse_redirect
 
 _HTTP_TIMEOUT = (10, 30)  # (connect, read): the description's 30 s, never an unbounded wait
 BASE_URL = "https://public-apigateway.onoffapp.net"
@@ -49,11 +47,11 @@ MAX_PAGE = 100
 MAX_PHONE_NUMBERS = 20
 NUMBER_STATUSES = ("USED", "AVAILABLE")
 
-_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
-_COUNTRY = re.compile(r"^[A-Z]{2}$")
-_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
-_PHONE = re.compile(r"^\+?[0-9 ().-]{3,32}$")
+_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_COUNTRY = re.compile(r"[A-Z]{2}")
+_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+_PHONE = re.compile(r"\+?[0-9 ().-]{3,32}")
 _PHONE_KEYS = frozenset({"type", "phoneNumber"})
 
 
@@ -67,8 +65,8 @@ class OnoffUnreadable(RuntimeError):
 def _ident(value: Any, name: str, *, required: bool = True) -> Optional[str]:
     if value is None and not required:
         return None
-    if not isinstance(value, str) or not _ID.match(value):
-        raise ValueError(f"`{name}` must be an Onoff id (letters, digits, `-`, `_`); got {value!r}.")
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise ValueError(f"`{name}` must be an Onoff id (letters, digits, `-`, `_`).")
     return value
 
 
@@ -78,12 +76,12 @@ def _text(value: Any, name: str, *, maximum: int, required: bool = False,
         return None
     if not isinstance(value, str) or len(value) > maximum or (not empty and not value):
         raise ValueError(f"`{name}` must be a {'' if empty else 'non-empty '}string of at most "
-                         f"{maximum} characters; got {value!r}.")
+                         f"{maximum} characters.")
     return value
 
 
 def _date(value: Any, name: str) -> str:
-    if not isinstance(value, str) or not _DATE.match(value):
+    if not isinstance(value, str) or not _DATE.fullmatch(value):
         raise ValueError(f"`{name}` must be a date YYYY-MM-DD; got {value!r}.")
     return value
 
@@ -104,8 +102,8 @@ def _pattern(value: Any, name: str, pattern: "re.Pattern[str]", what: str,
              *, required: bool = False) -> Optional[str]:
     if value is None and not required:
         return None
-    if not isinstance(value, str) or not pattern.match(value):
-        raise ValueError(f"`{name}` must be {what}; got {value!r}.")
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise ValueError(f"`{name}` must be {what}.")
     return value
 
 
@@ -125,7 +123,7 @@ def _phone_numbers(values: Any) -> List[Dict[str, Any]]:
     for i, item in enumerate(values):
         where = f"`phone_numbers`[{i}]"
         if not isinstance(item, dict) or "phoneNumber" not in item or set(item) - _PHONE_KEYS:
-            raise ValueError(f"{where} must be {{phoneNumber, type?}}; got {item!r}.")
+            raise ValueError(f"{where} must be {{phoneNumber, type?}}.")
         _pattern(item["phoneNumber"], f"{where}.phoneNumber", _PHONE, "a phone number",
                  required=True)
         if "type" in item:
@@ -142,7 +140,7 @@ def _email(value: Any) -> Optional[str]:
     if value is None:
         return None
     if not isinstance(value, str) or len(value) > 254 or "@" not in value:
-        raise ValueError(f"`email` must be an email address; got {value!r}.")
+        raise ValueError("`email` must be an email address.")
     return value
 
 
@@ -150,8 +148,9 @@ def _compact(mapping: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in mapping.items() if v is not None}
 
 
-def _segment(value: str) -> str:
-    return quote(value, safe="")
+def _segment(value: Any, name: str) -> str:
+    """An Onoff id, validated and encoded for its place in a path."""
+    return path_segment(_ident(value, name), name)
 
 
 class OnoffClient:
@@ -165,7 +164,7 @@ class OnoffClient:
             api_key: the organization's Onoff Business API key, sent as `x-api-key`.
         """
         self.api_key = require(api_key, "ONOFF_API_KEY").strip()
-        self.session = requests.Session()
+        self.session = pinned_session()
         # The key in the HEADER only — never in the URL, which ends up in exception
         # messages, logs and error tracking.
         self.session.headers.update({"x-api-key": self.api_key, "Accept": "application/json"})
@@ -195,7 +194,7 @@ class OnoffClient:
         except ValueError:
             raise OnoffUnreadable(
                 f"Onoff answered HTTP {resp.status_code} on {method} {path} with a body that "
-                f"is not JSON: {(resp.text or '').strip()[:200]!r}") from None
+                f"is not JSON ({len(resp.content)} bytes).") from None
 
     # --- organization -------------------------------------------------------
 
@@ -206,7 +205,7 @@ class OnoffClient:
 
     def get_member(self, member_id: str) -> Any:
         """GET /api/v1/members/:memberId — one member."""
-        return self._call("GET", f"/api/v1/members/{_segment(_ident(member_id, 'member_id'))}")
+        return self._call("GET", f"/api/v1/members/{_segment(member_id, 'member_id')}")
 
     def list_numbers(self, status: str, *, member_id: Optional[str] = None,
                      country_code: Optional[str] = None, limit: Optional[int] = None,
@@ -221,7 +220,7 @@ class OnoffClient:
 
     def get_number(self, number_id: str) -> Any:
         """GET /api/v1/numbers/:numberId — one phone number."""
-        return self._call("GET", f"/api/v1/numbers/{_segment(_ident(number_id, 'number_id'))}")
+        return self._call("GET", f"/api/v1/numbers/{_segment(number_id, 'number_id')}")
 
     def list_departments(self, limit: Optional[int] = None, offset: Optional[str] = None) -> Any:
         """GET /api/v1/departments — one page of departments."""
@@ -243,7 +242,7 @@ class OnoffClient:
     def get_call(self, call_id: str) -> Any:
         """GET /api/v1/calls/:callId/logs — a call's metadata: note, tags, transcription,
         evaluation, recording and voicemail ids."""
-        return self._call("GET", f"/api/v1/calls/{_segment(_ident(call_id, 'call_id'))}/logs")
+        return self._call("GET", f"/api/v1/calls/{_segment(call_id, 'call_id')}/logs")
 
     def list_call_tags(self) -> Any:
         """GET /api/v1/calls/tags — every call tag of the organization."""
@@ -251,7 +250,7 @@ class OnoffClient:
 
     def get_call_tag(self, tag_id: str) -> Any:
         """GET /api/v1/calls/tags/:tagId — one call tag."""
-        return self._call("GET", f"/api/v1/calls/tags/{_segment(_ident(tag_id, 'tag_id'))}")
+        return self._call("GET", f"/api/v1/calls/tags/{_segment(tag_id, 'tag_id')}")
 
     # --- SMS ----------------------------------------------------------------
 
@@ -270,7 +269,7 @@ class OnoffClient:
                              limit: Optional[int] = None, offset: Optional[str] = None) -> Any:
         """GET /api/v1/threads/:threadId/messages — the SMS of one conversation."""
         return self._call(
-            "GET", f"/api/v1/threads/{_segment(_ident(thread_id, 'thread_id'))}/messages",
+            "GET", f"/api/v1/threads/{_segment(thread_id, 'thread_id')}/messages",
             query={"memberIdRef": _ident(member_id, "member_id"), "limit": _limit(limit),
                    "offset": _offset(offset)})
 
@@ -286,7 +285,7 @@ class OnoffClient:
 
     def get_contact(self, contact_id: str, member_id: str) -> Any:
         """GET /api/v1/contacts/:contactId — one contact of a member."""
-        return self._call("GET", f"/api/v1/contacts/{_segment(_ident(contact_id, 'contact_id'))}",
+        return self._call("GET", f"/api/v1/contacts/{_segment(contact_id, 'contact_id')}",
                           query={"memberIdRef": _ident(member_id, "member_id")})
 
     # --- statistics ---------------------------------------------------------
@@ -326,7 +325,7 @@ class OnoffClient:
         """PUT /api/v1/contacts/:contactId — rewrite a contact: its phone numbers become
         those given; company_name left out is kept, empty is cleared."""
         return self._call(
-            "PUT", f"/api/v1/contacts/{_segment(_ident(contact_id, 'contact_id'))}",
+            "PUT", f"/api/v1/contacts/{_segment(contact_id, 'contact_id')}",
             body=self._contact_body(member_id, phone_numbers, first_name, last_name, email,
                                     company_name, company_may_be_empty=True))
 
@@ -339,7 +338,7 @@ class OnoffClient:
     def update_call_tag(self, tag_id: str, tag_name: str, tag_color: str, *,
                         hidden: Optional[bool] = None) -> Any:
         """PUT /api/v1/calls/tags/:tagId — rename, recolour, hide or show a call tag."""
-        return self._call("PUT", f"/api/v1/calls/tags/{_segment(_ident(tag_id, 'tag_id'))}", body={
+        return self._call("PUT", f"/api/v1/calls/tags/{_segment(tag_id, 'tag_id')}", body={
             "tagName": _text(tag_name, "tag_name", maximum=64, required=True),
             "tagColor": _pattern(tag_color, "tag_color", _COLOR, "#RRGGBB", required=True),
             "hidden": _flag(hidden, "hidden")})
