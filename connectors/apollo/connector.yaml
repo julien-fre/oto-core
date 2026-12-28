@@ -19,7 +19,9 @@
 # steps, cc and bcc go to every recipient) and sending an email ask for a confirmation (class sensitive).
 #
 # Cost, in Apollo credits, as the client documents it: a page of organization search costs 1 credit, an
-# organization enrichment 1 per organization, a person match 1 per person (more with personal emails, depending on
+# organization enrichment 1 per organization, a page of job postings 1 credit (1.2.2; the reference, "consumes 1
+# Apollo credit per page", https://docs.apollo.io/reference/organization-jobs-postings, read on 2026-12-14: the
+# function sends no page, one call is one page), a person match 1 per person (more with personal emails, depending on
 # the plan: the real cost can exceed the declared worst case); the people search of api_search costs none. A
 # conversation costs 1 credit only when it has AI insights, which nothing says before the call: 1 is declared, a
 # worst case. bulk_match_people settles on credits_consumed, which oto 1 reads in its answer; match_person declares
@@ -47,6 +49,16 @@
 # requests by one second and retries a short 429 itself; the rate declared here is the client's. A 5xx is not
 # retryable: a write (a send, an activation) may have gone through.
 #
+# Tasks (1.2.0): creating one or many on the team's contacts is a write (nothing leaves: a task is a to-do for a
+# user of the team; Apollo does not deduplicate them) and listing them a read sent as a POST with its arguments in
+# the query, as the reference documents it (read on 2026-12-06); the reference states no filter by contact, type or
+# status on that search. 1.2.1: status is required on both creations, as the reference lists it among the required
+# fields (the client sends scheduled when absent, a host sends only what the call gives); bulk_create_tasks takes 100
+# contacts at most, a bound of ours, not Apollo's: Apollo does not deduplicate tasks and no function here deletes one,
+# so a wrong batch is cleaned by hand; its note is personal, as create_task's.
+#
+# 1.2.2: get_job_postings declares its cost, 1 Apollo credit per call (above). Nothing else changes.
+#
 # Not described here, left to the hand-written client:
 # - poll_webhook_result: a 404 result_pending read as "not ready yet", and an envelope (done, result) the client
 #   builds; it reads back the phone reveal, itself left out;
@@ -72,7 +84,7 @@ connector:
   label: Apollo.io
   logo_domain: apollo.io
   namespace: apollo
-  version: 1.1.2
+  version: 1.2.3
   api_version: v1
   base_url: https://api.apollo.io/api/v1
   auth:
@@ -222,8 +234,9 @@ functions:
     class: read
     description: >-
       List the job postings Apollo knows for one organization, by its Apollo
-      id (from search_organizations or enrich_organization). In French: offres
-      d'emploi d'une entreprise, annonces de recrutement d'une société.
+      id (from search_organizations or enrich_organization). Costs 1 Apollo
+      credit per call. In French: offres d'emploi d'une entreprise, annonces
+      de recrutement d'une société.
     input:
       type: object
       additionalProperties: false
@@ -234,7 +247,9 @@ functions:
       - title: The job postings of one company
         input: { org_id: 5f0c0d0e0a0b0c0d0e0f0a0b }
     call: { method: GET, path: "/organizations/{org_id}/job_postings" }
-    cost: &cost { per: request }
+    # "This endpoint consumes 1 Apollo credit per page" (https://docs.apollo.io/reference/organization-jobs-postings,
+    # read on 2026-12-14); no page is sent, one call is one page.
+    cost: { per: request, unit: credits }
 
   # --- Shared database: people ----------------------------------------------
 
@@ -280,7 +295,7 @@ functions:
         organization_locations: organization_locations
         per_page: per_page
         page: page
-    cost: *cost
+    cost: &cost { per: request }
 
   - name: match_person
     class: write
@@ -1030,4 +1045,100 @@ functions:
         home_phone: home_phone
         other_phone: other_phone
         typed_custom_fields: typed_custom_fields
+    cost: *cost
+
+  # --- Team workspace: tasks --------------------------------------------------
+
+  - name: create_task
+    class: write
+    description: >-
+      Create one task on one contact of this team, assigned to a user of the
+      team: a call to place (task_type call), a manual email, a LinkedIn step
+      or an action item, due at due_at (ISO 8601 with its offset; GMT without
+      one). The note is shown on the task while it is worked, so a call task's
+      note is the brief its owner reads when they dial. Apollo does not
+      deduplicate tasks: the same call twice makes two, so list the open tasks
+      first (search_tasks) when a run may replay. contact_id is a contact id,
+      never a person id. Needs a master API key. Costs no credit. In French:
+      créer une tâche apollo, tâche d'appel, note d'appel, ajouter un appel à
+      passer.
+    input:
+      type: object
+      additionalProperties: false
+      required: [user_id, contact_id, task_type, due_at, status]
+      properties:
+        user_id: &user_id { type: string, pattern: "^[A-Za-z0-9]+$", description: "The Apollo user the task is assigned to (the user_id of a mailbox in list_email_accounts)." }
+        contact_id: *contact_id
+        task_type: &task_type { enum: [call, outreach_manual_email, linkedin_step_connect, linkedin_step_message, linkedin_step_view_profile, linkedin_step_interact_post, action_item] }
+        due_at: &due_at { type: string, minLength: 1, description: "ISO 8601 date-time with its offset, e.g. 2026-12-08T09:00:00-06:00." }
+        status: &task_status { enum: [scheduled, completed, skipped], description: "scheduled for a task to do; completed or skipped to record one already done." }
+        priority: &task_priority { enum: [high, medium, low] }
+        title: { type: string, minLength: 1 }
+        note: { type: string, minLength: 1, personal: true, description: "Shown on the task: a call's brief." }
+    examples:
+      - title: A call to place tomorrow morning, with its brief
+        input: { user_id: 6a3e0d0e0a0b0c0d0e0f0a0b, contact_id: 6d0c0d0e0a0b0c0d0e0f0a0b, task_type: call, due_at: "2026-12-08T09:00:00-06:00", status: scheduled, priority: high, title: Call about their deductions, note: "Why now: they are hiring a deductions analyst. Ask how disputes are filed today." }
+    call:
+      method: POST
+      path: /tasks
+      body: { user_id: user_id, contact_id: contact_id, type: task_type, due_at: due_at, status: status,
+              priority: priority, title: title, note: note }
+    cost: *cost
+
+  - name: bulk_create_tasks
+    class: write
+    description: >-
+      Create the same task on several contacts of this team, one task per
+      contact, assigned to one user: same type, due date, priority and note
+      for all (no title). A brief written per contact goes through
+      create_task, one call each. Apollo does not deduplicate tasks. Needs a
+      master API key. Costs no credit. In French: créer des tâches en masse,
+      tâches d'appel pour une liste de contacts.
+    input:
+      type: object
+      additionalProperties: false
+      required: [user_id, contact_ids, task_type, due_at, status]
+      properties:
+        user_id: *user_id
+        contact_ids: { type: array, minItems: 1, maxItems: 100, items: *contact_id, description: "Apollo contact ids (from search_contacts), at most 100: Apollo does not deduplicate tasks." }
+        task_type: *task_type
+        due_at: *due_at
+        status: *task_status
+        priority: *task_priority
+        note: { type: string, minLength: 1, personal: true, description: "Shown on every task created." }
+    examples:
+      - title: Calls to place for two contacts
+        input: { user_id: 6a3e0d0e0a0b0c0d0e0f0a0b, contact_ids: [6d0c0d0e0a0b0c0d0e0f0a0b, 6d0c0d0e0a0b0c0d0e0f0a0c], task_type: call, due_at: "2026-12-08T09:00:00-06:00", status: scheduled }
+    call:
+      method: POST
+      path: /tasks/bulk_create
+      body: { user_id: user_id, contact_ids: contact_ids, type: task_type, due_at: due_at, status: status,
+              priority: priority, note: note }
+    cost: *cost
+
+  - name: search_tasks
+    class: read
+    description: >-
+      List the tasks of this team, one page: each with its id, type, status,
+      due date, priority, note, owner (user_id) and contact (contact_id).
+      Apollo documents no filter by contact, type or status here: read the
+      pages and filter on each task. open_factor_names [task_types] adds a
+      count of tasks by type (faceting.task_types). Apollo shows at most 500
+      pages. Needs a master API key. Costs no credit. In French: lister les
+      tâches apollo, tâches d'appel ouvertes, tâches à faire.
+    input:
+      type: object
+      additionalProperties: false
+      properties:
+        sort_by_field: { enum: [task_due_at, task_priority], description: "task_due_at: latest due first; task_priority: highest first." }
+        open_factor_names: { type: array, minItems: 1, items: { enum: [task_types] } }
+        per_page: *per_page
+        page: *page
+    examples:
+      - title: The tasks, by due date, with a count per type
+        input: { sort_by_field: task_due_at, open_factor_names: [task_types], per_page: 100 }
+    call:
+      method: POST
+      path: /tasks/search
+      query: { sort_by_field: sort_by_field, open_factor_names: open_factor_names, per_page: per_page, page: page }
     cost: *cost

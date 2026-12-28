@@ -15,7 +15,7 @@
 #   read of a key's own scopes: nothing probes them. The scopes this connector uses: workspaces:read,
 #   campaigns:read, leads:read, lead_lists:read, emails:read, accounts:read, lead-labels:read (hyphen, as the
 #   reference spells it), background-jobs:read, for reading; leads:create, leads:update, lead_lists:create,
-#   campaigns:update, emails:create, emails:update, block_list_entries:create, webhooks:create, webhooks:delete, for
+#   campaigns:create, campaigns:update, emails:create, emails:update, block_list_entries:create, webhooks:create, webhooks:delete, for
 #   acting. Unknown, the reference states none: the four campaign analytics reads, list_webhooks,
 #   list_webhook_event_types and update_lead_interest_status; all:read (reads) and all:all (any) cover them.
 #   Simplest key: all:all for read and act, all:read for read only.
@@ -23,10 +23,12 @@
 #   which a call cannot bill. Left out because they spend credits: SuperSearch, enrichment, email verification
 #   (verify_leads_on_import, a list's has_enrichment_task), AI enrichment. No balance read: probe without balance.
 # - What engages: an email REPLY leaves at once (reply_to_email). Adding or creating leads in a campaign, moving
-#   leads into one and activating a campaign make its sequence email people; an interest status change may complete
+#   leads into one and activating a campaign make its sequence email people; changing a campaign (update_campaign)
+#   changes what it emails, and a step added to a launched one reactivates the leads it completed; an interest status change may complete
 #   a lead, create an opportunity and start a CRM-status subsequence, which sends; a webhook sends lead data to an
 #   address outside; deleting a webhook stops what it fed. All of these are sensitive and confirmed. Writes: a lead's
-#   fields, a lead list, pausing a campaign, marking a thread read, a block list entry.
+#   fields, a lead list, a new campaign (it has no lead and is not launched: it emails nobody), pausing a campaign,
+#   marking a thread read, a block list entry.
 # - What an agent must not see: the headers a webhook delivers with (an Authorization towards its destination: a
 #   secret), stripped from every webhook answer; an attachment's download address (attachment_json.files.url, a CDN
 #   address that opens without a login), stripped from every email answer. The client strips both too. A sending
@@ -67,20 +69,27 @@
 #
 # Not described, and why: sending accounts' creation, OAuth connection, warmup, pause and test (an inbox's own
 # credentials and reputation); done-for-you account and domain orders (purchases); workspace, members, groups,
-# billing, API keys and audit logs (administration); campaign creation and edition, sequences and subsequences (copy
-# and schedules are written in Instantly by a person); inbox placement tests and reports; AI agents; SuperSearch,
+# billing, API keys and audit logs (administration); subsequences, a campaign's deletion, duplication and A/B auto
+# selection, its AI SDR and ESP routing rules (a campaign is created and changed with its name, schedule, single
+# sequence, sending accounts, limits and tracking; the rest stays in Instantly); inbox placement tests and reports; AI agents; SuperSearch,
 # enrichment and email verification (credits); creator and local business search; custom tags; CRM actions; the
 # webhook event log and test delivery; the Unibox forward, edit and delete, and test emails (send, or destroy, beyond
 # a reply). Deletion: only a webhook's (the agent removes what it created); deleting leads, lists, campaigns or
 # emails is left out, irreversible and done in Instantly.
 #
 # Values checked against the public reference only: no real call was made (no Instantly key was available).
+# create_campaign and update_campaign (1.1.0) follow the reference's Create campaign and Patch campaign pages, read
+# on 2026-12-06: the reference states no status for a created campaign, which has no lead until leads are added and
+# is started by activate_campaign alone; the timezone is a closed list; the reference does not say whether a PATCH replaces or merges `sequences`: update_campaign sends the whole
+# sequence and says to read the campaign first. A step's delay is the wait before the NEXT email, in the reference's
+# own words on both pages ("The delay value before sending the NEXT email"), so the last step's is 0 (1.1.1; 1.1.0
+# said the wait before the step, and its example sent the second email the same day as the first).
 connector:
   name: instantly
   label: Instantly
   logo_domain: instantly.ai
   namespace: instantly
-  version: 1.0.2
+  version: 1.1.2
   api_version: v2
   base_url: https://api.instantly.ai/api/v2
   auth: { kind: bearer, token: api_key }
@@ -670,7 +679,7 @@ functions:
     refusals:
       - *accounts_read
       - { code: account_not_found, when: 404, message: "No sending account with this email in this Instantly workspace." }
-    call: { method: GET, path: "/accounts/{email}" }
+    call: { method: GET, path: "/accounts/{email}", path_slashes: { email: refused } }
 
   # --- Webhooks ------------------------------------------------------------------------------------------------------
 
@@ -1045,6 +1054,208 @@ functions:
       - *campaigns_update
       - { code: campaign_not_found, when: 404, message: "No campaign with this id in this Instantly workspace." }
     call: { method: POST, path: "/campaigns/{campaign_id}/pause" }
+
+  - name: create_campaign
+    class: write
+    description: >-
+      Create a new campaign, not launched: it emails nobody until leads are
+      added and activate_campaign starts it. name and campaign_schedule (one or more sending
+      windows: name, timing from/to as HH:MM, days "0" Sunday to "6" Saturday,
+      a timezone from Instantly's list) are required. sequences takes exactly
+      one sequence (Instantly reads only the first) whose steps are emails:
+      delay (the wait before the NEXT email, 0 on the last) and variants, each a subject and
+      an HTML body (<br/> for a line break). A later step with an empty subject
+      goes in the same thread. Variables are written {{name}}: the lead's own
+      ({{firstName}}, {{companyName}}…) and its custom_variables, so a step
+      whose subject is {{subject}} and body {{e1}} sends each lead the text
+      written for them. email_list names the sending accounts (list_accounts).
+      Answers the campaign with its id. Needs campaigns:create. In French: créer
+      une campagne instantly, nouvelle campagne, créer une séquence d'emails.
+    input:
+      type: object
+      additionalProperties: false
+      required: [name, campaign_schedule]
+      properties:
+        name: { type: string, minLength: 1 }
+        campaign_schedule: &campaign_schedule
+          type: object
+          additionalProperties: false
+          required: [schedules]
+          properties:
+            schedules:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                additionalProperties: false
+                required: [name, timing, days, timezone]
+                properties:
+                  name: { type: string, minLength: 1 }
+                  timing:
+                    type: object
+                    additionalProperties: false
+                    required: [from, to]
+                    properties:
+                      from: &hhmm { type: string, pattern: "^([01][0-9]|2[0-3]):([0-5][0-9])$" }
+                      to: *hhmm
+                  days:
+                    type: object
+                    additionalProperties: false
+                    minProperties: 1
+                    description: "\"0\" Sunday to \"6\" Saturday: true sends that day."
+                    properties: { "0": &day { type: boolean }, "1": *day, "2": *day, "3": *day, "4": *day, "5": *day, "6": *day }
+                  timezone:
+                    description: "Instantly's own list: Europe/Paris, America/New_York and America/Los_Angeles are not in it (Africa/Ceuta, America/Detroit and America/Boise are)."
+                    enum: [Etc/GMT+12, Etc/GMT+11, Etc/GMT+10, America/Anchorage, America/Dawson, America/Creston, America/Chihuahua,
+                              America/Boise, America/Belize, America/Chicago, America/Bahia_Banderas,
+                              America/Regina, America/Bogota, America/Detroit, America/Indiana/Marengo,
+                              America/Caracas, America/Asuncion, America/Glace_Bay, America/Campo_Grande,
+                              America/Anguilla, America/Santiago, America/St_Johns, America/Sao_Paulo,
+                              America/Argentina/La_Rioja, America/Araguaina, America/Godthab,
+                              America/Montevideo, America/Bahia, America/Noronha, America/Scoresbysund,
+                              Atlantic/Cape_Verde, Africa/Casablanca, America/Danmarkshavn,
+                              Europe/Isle_of_Man, Atlantic/Canary, Africa/Abidjan, Arctic/Longyearbyen,
+                              Europe/Belgrade, Africa/Ceuta, Europe/Sarajevo, Africa/Algiers, Africa/Windhoek,
+                              Asia/Nicosia, Asia/Beirut, Africa/Cairo, Asia/Damascus, Europe/Bucharest,
+                              Africa/Blantyre, Europe/Helsinki, Europe/Istanbul, Asia/Jerusalem,
+                              Africa/Tripoli, Asia/Amman, Asia/Baghdad, Europe/Kaliningrad, Asia/Aden,
+                              Africa/Addis_Ababa, Europe/Kirov, Europe/Astrakhan, Asia/Tehran, Asia/Dubai,
+                              Asia/Baku, Indian/Mahe, Asia/Tbilisi, Asia/Yerevan, Asia/Kabul,
+                              Antarctica/Mawson, Asia/Yekaterinburg, Asia/Karachi, Asia/Kolkata, Asia/Colombo,
+                              Asia/Kathmandu, Antarctica/Vostok, Asia/Dhaka, Asia/Rangoon, Antarctica/Davis,
+                              Asia/Novokuznetsk, Asia/Hong_Kong, Asia/Krasnoyarsk, Asia/Brunei,
+                              Australia/Perth, Asia/Taipei, Asia/Choibalsan, Asia/Irkutsk, Asia/Dili,
+                              Asia/Pyongyang, Australia/Adelaide, Australia/Darwin, Australia/Brisbane,
+                              Australia/Melbourne, Antarctica/DumontDUrville, Australia/Currie, Asia/Chita,
+                              Antarctica/Macquarie, Asia/Sakhalin, Pacific/Auckland, Etc/GMT-12, Pacific/Fiji,
+                              Asia/Anadyr, Asia/Kamchatka, Etc/GMT-13, Pacific/Apia]
+            start_date: &campaign_date { type: string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", description: "YYYY-MM-DD, in the campaign's timezone." }
+            end_date: *campaign_date
+        sequences: &sequences
+          type: array
+          minItems: 1
+          maxItems: 1
+          description: "Exactly one sequence: Instantly reads only the first."
+          items:
+            type: object
+            additionalProperties: false
+            required: [steps]
+            properties:
+              steps:
+                type: array
+                minItems: 1
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [type, delay, variants]
+                  properties:
+                    type: { enum: [email] }
+                    delay: { type: number, minimum: 0, maximum: 527040, description: "Wait after this step's email before the NEXT step's, in delay_unit; 0 on the last step." }
+                    delay_unit: { enum: [minutes, hours, days], description: "days when absent." }
+                    variants:
+                      type: array
+                      minItems: 1
+                      items:
+                        type: object
+                        additionalProperties: false
+                        required: [subject, body]
+                        properties:
+                          subject: { type: string, description: "Empty on a later step: it goes in the same thread." }
+                          body: { type: string, minLength: 1, description: "HTML; <br/> for a line break." }
+                          v_disabled: { type: boolean }
+        email_list: &email_list { type: array, minItems: 1, items: { type: string, pattern: "^\\S+@\\S+$", personal: true }, description: "The sending accounts, by email (list_accounts)." }
+        daily_limit: &daily_limit { type: number, minimum: 0, description: "Emails a day, at most, for the campaign." }
+        email_gap: &email_gap { type: number, minimum: 0, description: "Minutes between two emails." }
+        random_wait_max: &random_wait_max { type: number, minimum: 0, description: "Up to this many more minutes, at random." }
+        text_only: &text_only { type: boolean }
+        first_email_text_only: &first_email_text_only { type: boolean }
+        stop_on_reply: &stop_on_reply { type: boolean }
+        stop_on_auto_reply: &stop_on_auto_reply { type: boolean }
+        stop_for_company: &stop_for_company { type: boolean, description: "A reply from one lead stops the others of the company." }
+        link_tracking: &link_tracking { type: boolean }
+        open_tracking: &open_tracking { type: boolean }
+        prioritize_new_leads: &prioritize_new_leads { type: boolean }
+        insert_unsubscribe_header: &insert_unsubscribe_header { type: boolean }
+    examples:
+      - title: A draft whose three emails are written per lead
+        input:
+          name: Spring outreach
+          campaign_schedule:
+            schedules:
+              - { name: Weekdays, timing: { from: "09:00", to: "17:00" }, days: { "1": true, "2": true, "3": true, "4": true, "5": true }, timezone: America/Chicago }
+          sequences:
+            - steps:
+                - { type: email, delay: 3, variants: [{ subject: "{{subject}}", body: "{{e1}}" }] }
+                - { type: email, delay: 4, variants: [{ subject: "", body: "{{e2}}" }] }
+                - { type: email, delay: 0, variants: [{ subject: "", body: "{{e3}}" }] }
+          email_list: [jane@example.com]
+          text_only: true
+          stop_on_reply: true
+          open_tracking: false
+    refusals:
+      - { code: scope_missing, when: 403, message: "The Instantly API key lacks campaigns:create (or campaigns:all, all:create, all:all): a read-only key refuses this action. Create a key with it in Settings, Integrations, API keys." }
+    call:
+      method: POST
+      path: /campaigns
+      body: { name: name, campaign_schedule: campaign_schedule, sequences: sequences, email_list: email_list,
+              daily_limit: daily_limit, email_gap: email_gap, random_wait_max: random_wait_max, text_only: text_only,
+              first_email_text_only: first_email_text_only, stop_on_reply: stop_on_reply,
+              stop_on_auto_reply: stop_on_auto_reply, stop_for_company: stop_for_company,
+              link_tracking: link_tracking, open_tracking: open_tracking, prioritize_new_leads: prioritize_new_leads,
+              insert_unsubscribe_header: insert_unsubscribe_header }
+
+  - name: update_campaign
+    class: sensitive
+    effect: send
+    description: >-
+      Change the given fields of one campaign; the others are kept. Its
+      sequence (sequences, as create_campaign takes it) is what the campaign
+      emails from then on, and in a launched campaign an added step reactivates
+      the leads it completed (skip_lead_reactivation true keeps them completed);
+      read the campaign with get_campaign first. Also the name, schedule,
+      sending accounts (email_list), limits and tracking. Answers the
+      campaign. Needs campaigns:update. In French: modifier une campagne
+      instantly, changer la séquence, modifier les emails d'une campagne.
+    input:
+      type: object
+      additionalProperties: false
+      required: [campaign_id]
+      minProperties: 2
+      properties:
+        campaign_id: *uuid
+        name: { type: string, minLength: 1 }
+        campaign_schedule: *campaign_schedule
+        sequences: *sequences
+        email_list: *email_list
+        daily_limit: *daily_limit
+        email_gap: *email_gap
+        random_wait_max: *random_wait_max
+        text_only: *text_only
+        first_email_text_only: *first_email_text_only
+        stop_on_reply: *stop_on_reply
+        stop_on_auto_reply: *stop_on_auto_reply
+        stop_for_company: *stop_for_company
+        link_tracking: *link_tracking
+        open_tracking: *open_tracking
+        prioritize_new_leads: *prioritize_new_leads
+        insert_unsubscribe_header: *insert_unsubscribe_header
+        skip_lead_reactivation: { type: boolean, description: "true: a step added to a launched campaign does not reactivate the leads it completed." }
+    examples:
+      - { title: A new daily limit, input: { campaign_id: 0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b, daily_limit: 40 } }
+    refusals:
+      - *campaigns_update
+      - { code: campaign_not_found, when: 404, message: "No campaign with this id in this Instantly workspace." }
+    call:
+      method: PATCH
+      path: "/campaigns/{campaign_id}"
+      body: { name: name, campaign_schedule: campaign_schedule, sequences: sequences, email_list: email_list,
+              daily_limit: daily_limit, email_gap: email_gap, random_wait_max: random_wait_max, text_only: text_only,
+              first_email_text_only: first_email_text_only, stop_on_reply: stop_on_reply,
+              stop_on_auto_reply: stop_on_auto_reply, stop_for_company: stop_for_company,
+              link_tracking: link_tracking, open_tracking: open_tracking, prioritize_new_leads: prioritize_new_leads,
+              insert_unsubscribe_header: insert_unsubscribe_header, skip_lead_reactivation: skip_lead_reactivation }
+    confirm:
+      summary: "Change Instantly campaign {campaign_id}: what it emails, to whom or when may change."
 
   # --- Actions in the Unibox -----------------------------------------------------------------------------------------
 

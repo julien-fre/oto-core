@@ -13,6 +13,7 @@ from oto.tools.threecx import Schema, ThreeCXClient
 from oto.tools.threecx import auth as threecx_auth
 from oto.tools.threecx import client as threecx_client
 from oto.tools.threecx.schema import mask, secret_paths
+from pinned_fake import FakePinned
 
 BASE = "https://pbx.example.test"
 
@@ -209,8 +210,8 @@ def _caches_vides(monkeypatch):
     threecx_client._SCHEMA_CACHE.clear()
     monkeypatch.setattr("socket.getaddrinfo",
                         lambda host, *a, **k: [(2, 1, 6, "", ("93.184.216.34", 443))])
-    monkeypatch.setattr(threecx_auth.requests, "post", lambda url, **kw: _Resp(
-        {"Status": "AuthSuccess", "Token": {"access_token": "t", "expires_in": 3600}}))
+    monkeypatch.setattr(threecx_auth, "pinned_session", lambda: FakePinned(post=lambda url, **kw: _Resp(
+        {"Status": "AuthSuccess", "Token": {"access_token": "t", "expires_in": 3600}})))
     yield
     threecx_client._SCHEMA_CACHE.clear()
 

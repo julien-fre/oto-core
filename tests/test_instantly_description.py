@@ -1,4 +1,4 @@
-"""La description `instantly` 1.0.1 et son client (`oto.tools.instantly`) : la même requête, argument par argument.
+"""La description `instantly` 1.1.0 et son client (`oto.tools.instantly`) : la même requête, argument par argument.
 
 Une fonction par méthode du client, sous son nom, avec ses arguments ; seul `headers` de `create_webhook` reste au
 client (un secret, que l'hôte pose côté serveur et qu'aucun agent ne passe). Pour chaque exemple de chaque fonction,
@@ -53,6 +53,16 @@ VALUES = {
     "bl_value": "example.com", "subject": "Re: Hello", "text": "Thanks", "html": "<p>Thanks</p>",
     "cc_address_email_list": "a@example.com", "bcc_address_email_list": "b@example.com",
     "target_hook_url": "https://hooks.example.com/instantly", "custom_interest_value": 3,
+    "campaign_schedule": {"schedules": [{"name": "Weekdays", "timing": {"from": "09:00", "to": "17:00"},
+                                         "days": {"1": True, "5": True}, "timezone": "America/Chicago"}],
+                          "start_date": "2026-12-07", "end_date": "2026-12-31"},
+    "sequences": [{"steps": [{"type": "email", "delay": 3, "delay_unit": "days",
+                              "variants": [{"subject": "{{subject}}", "body": "{{e1}}", "v_disabled": False}]},
+                             {"type": "email", "delay": 0, "variants": [{"subject": "", "body": "{{e2}}"}]}]}],
+    "email_list": ["jane@example.com", "john@example.com"], "daily_limit": 40, "email_gap": 10,
+    "random_wait_max": 5, "text_only": True, "first_email_text_only": False, "stop_on_reply": True,
+    "stop_on_auto_reply": False, "stop_for_company": True, "link_tracking": False, "open_tracking": False,
+    "prioritize_new_leads": True, "insert_unsubscribe_header": False, "skip_lead_reactivation": True,
 }
 #: Arguments of which a call takes one only: each jeu de tous les arguments prend l'un, puis l'autre.
 EXCLUSIVE = {
@@ -65,14 +75,14 @@ EXCLUSIVE = {
 }
 CLASSES = {
     "write": {"update_lead", "create_lead_list", "add_block_list_entry", "pause_campaign",
-              "mark_thread_as_read"},
+              "mark_thread_as_read", "create_campaign"},
     "sensitive": {"add_leads", "create_lead", "update_lead_interest_status", "move_leads",
-                  "activate_campaign", "reply_to_email", "create_webhook", "delete_webhook"},
+                  "activate_campaign", "reply_to_email", "create_webhook", "delete_webhook", "update_campaign"},
 }
 #: What each sensitive function does once confirmed: something leaves (`send`) or is lost (`destroy`).
 EFFECTS = {
     "send": {"add_leads", "create_lead", "update_lead_interest_status", "activate_campaign",
-             "reply_to_email", "create_webhook"},
+             "reply_to_email", "create_webhook", "update_campaign"},
     "destroy": {"move_leads", "delete_webhook"},
 }
 #: The scope each function names, as the reference spells it; `None`: the reference states none.
@@ -91,6 +101,7 @@ SCOPES = {
     "activate_campaign": "campaigns:update", "pause_campaign": "campaigns:update",
     "reply_to_email": "emails:create", "mark_thread_as_read": "emails:update",
     "create_webhook": "webhooks:create", "delete_webhook": "webhooks:delete",
+    "create_campaign": "campaigns:create", "update_campaign": "campaigns:update",
 }
 LEFT_TO_THE_CLIENT = {"create_webhook": {"headers"}}
 #: Arguments that name a person (an email, a name, a phone, a free line about them).
@@ -101,7 +112,8 @@ PERSONAL = {"search_campaigns_by_lead": {"search"}, "list_leads": {"search", "co
             "reply_to_email": {"eaccount", "cc_address_email_list", "bcc_address_email_list"},
             **{n: {"email", "first_name", "last_name", "phone", "personalization"}
                for n in ("create_lead",)},
-            "update_lead": {"first_name", "last_name", "phone", "personalization"}}
+            "update_lead": {"first_name", "last_name", "phone", "personalization"},
+            "create_campaign": {"email_list"}, "update_campaign": {"email_list"}}
 
 
 def _description() -> dict:
@@ -181,9 +193,9 @@ def _cases():
             yield pytest.param(name, arguments, id=f"{name}: every argument #{i}")
 
 
-def test_the_description_is_version_1_0_2_and_passes_the_fabrique():
+def test_the_description_is_version_1_1_1_and_passes_the_fabrique():
     description = _description()
-    assert description["connector"]["version"] == "1.0.2"
+    assert description["connector"]["version"] == "1.1.2"
     module = connector_module(check(description, INSTANTLY))
     assert module.generated and module.skipped == []
 

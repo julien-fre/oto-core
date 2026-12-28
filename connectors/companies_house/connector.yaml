@@ -230,27 +230,26 @@ functions:
       appointed_on, resigned_on, occupation, nationality,
       country_of_residence, date_of_birth {month, year}, address (service
       address), links {officer {appointments}}}]}. An officer without
-      resigned_on is current. The officer id is the segment of
-      links.officer.appointments between /officers/ and /appointments: it is
-      what get_officer_appointments takes. Pages by start_index. Free. In
-      French: dirigeants d'une société britannique, directors UK.
+      resigned_on is current; officer_role tells directors from secretaries.
+      The officer id is the segment of links.officer.appointments between
+      /officers/ and /appointments: it is what get_officer_appointments takes.
+      Pages by start_index. Free. In French: dirigeants d'une société britannique, directors UK.
     input:
       type: object
       additionalProperties: false
       required: [company_number]
       properties:
         company_number: *company_number
-        register_type: { enum: [directors, secretaries, llp_members], description: "One kind of officer only." }
         order_by: { enum: [appointed_on, resigned_on, surname], description: "Sort order; appointment date upstream by default." }
         items_per_page: { type: integer, minimum: 1, maximum: 100, description: "Officers per page; 35 upstream by default." }
         start_index: *start_index
     examples:
-      - title: Directors of Tesco PLC
-        input: { company_number: "00445790", register_type: directors }
+      - title: Officers of Tesco PLC
+        input: { company_number: "00445790" }
     call:
       method: GET
       path: "/company/{company_number}/officers"
-      query: { register_type: register_type, order_by: order_by, items_per_page: items_per_page, start_index: start_index }
+      query: { order_by: order_by, items_per_page: items_per_page, start_index: start_index }
 
   - name: get_officer_appointments
     class: read

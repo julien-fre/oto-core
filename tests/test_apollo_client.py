@@ -755,3 +755,40 @@ def test_match_person_reveal_flag_leaves_lowercase_in_the_url():
     query = _sent_query(lambda c: c.match_person(person_id="p1",
                                                  reveal_personal_emails=False))
     assert query == [("reveal_personal_emails", "false")]
+
+
+# ----------------------------------------------------------------------
+# Tâches : refusées avant tout appel. Apollo ne dédoublonne pas les tâches et
+# aucune fonction ne les supprime : un lot erroné se nettoie à la main.
+# ----------------------------------------------------------------------
+
+_TASK = {"user_id": "u1", "task_type": "call", "due_at": "2026-12-08T09:00:00-06:00"}
+
+
+@pytest.mark.parametrize("call, why", [
+    (lambda c: c.create_task(contact_id="c1", **{**_TASK, "task_type": "visit"}), "task_type"),
+    (lambda c: c.create_task(contact_id="c1", **{**_TASK, "due_at": ""}), "due_at"),
+    (lambda c: c.create_task(contact_id="c1", **{**_TASK, "user_id": " "}), "user_id"),
+    (lambda c: c.create_task(contact_id="c1", status="done", **_TASK), "status"),
+    (lambda c: c.bulk_create_tasks(contact_ids=[], **_TASK), "contact_ids"),
+    (lambda c: c.bulk_create_tasks(contact_ids=["c1", " "], **_TASK), "contact_ids"),
+    (lambda c: c.bulk_create_tasks(contact_ids=[f"c{i}" for i in range(101)], **_TASK), "at most 100"),
+    (lambda c: c.bulk_create_tasks(contact_ids=["c1"], priority="urgent", **_TASK), "priority"),
+])
+def test_a_bad_task_is_refused_before_any_call(call, why):
+    client, calls, patcher = _client_and_calls()
+    try:
+        with pytest.raises(ValueError, match=why):
+            call(client)
+        assert not calls
+    finally:
+        patcher.stop()
+
+
+def test_a_bulk_of_exactly_the_bound_goes_through():
+    client, calls, patcher = _client_and_calls({"success": True, "tasks": []})
+    try:
+        client.bulk_create_tasks(contact_ids=[f"c{i}" for i in range(100)], **_TASK)
+        assert len(calls) == 1 and len(calls[0]["json"]["contact_ids"]) == 100
+    finally:
+        patcher.stop()

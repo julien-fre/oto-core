@@ -307,3 +307,129 @@ def test_without_contacts_removes_every_email_and_phone_at_any_depth():
         "jobs": [{"job_title": "AE", "hiring_team": [{"name": "John Roe"}]}]}
     assert without_contacts([{"phone": "1"}, "x"]) == [{}, "x"]
     assert without_contacts(None) is None
+
+
+# --- people searches (database only) -------------------------------------------------------
+
+PAGE = "https://www.linkedin.com/company/example/"
+SEARCH = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
+
+
+def test_a_search_goes_to_leads_search_on_the_database(client):
+    client.search_people_at_company(name="Sales", company_linkedin_url=PAGE, job_titles=[" sales ", "sales"],
+                                    limit=20)
+    method, url, kwargs = _sent(client)
+    assert (method, url) == ("POST", "https://app.pipecorn.com/api/v2/leads/search")
+    assert kwargs["json"] == {"name": "Sales", "company_linkedin_url": PAGE, "job_titles": ["sales"],
+                              "limit": 20, "live": False}
+
+
+def test_a_search_by_linkedin_id_sends_the_id(client):
+    client.search_people_at_company(name="Leaders", company_linkedin_id="104885158",
+                                    seniority_levels=["300", 310])
+    assert _sent(client)[2]["json"] == {"name": "Leaders", "company_linkedin_id": "104885158",
+                                        "seniority_levels": ["300", "310"], "live": False}
+
+
+@pytest.mark.parametrize("kwargs, words", [
+    ({"name": " ", "company_linkedin_url": PAGE, "job_titles": ["a"]}, "name"),
+    ({"name": "x", "job_titles": ["a"]}, "company"),
+    ({"name": "x", "company_linkedin_url": "https://www.linkedin.com/in/jane/", "job_titles": ["a"]},
+     "company page"),
+    ({"name": "x", "company_linkedin_id": "acme", "job_titles": ["a"]}, "numeric"),
+    ({"name": "x", "company_linkedin_url": PAGE}, "people filter"),
+    ({"name": "x", "company_linkedin_url": PAGE, "seniority_levels": ["999"]}, "unknown codes"),
+    ({"name": "x", "company_linkedin_url": PAGE, "job_titles": ["a"], "limit": 2501}, "2500"),
+    ({"name": "x", "company_linkedin_url": PAGE, "job_titles": "sales"}, "list of texts"),
+])
+def test_a_search_pipecorn_would_refuse_is_refused_before_any_call(client, kwargs, words):
+    with pytest.raises(ValueError, match=words):
+        client.search_people_at_company(**kwargs)
+    client.session.request.assert_not_called()
+
+
+def test_a_search_is_read_by_its_id_with_its_page(client):
+    client.get_search(f" {SEARCH} ", page=2, per_page=50)
+    method, url, _ = _sent(client)
+    assert (method, url) == ("GET", f"https://app.pipecorn.com/api/v2/searches/{SEARCH}?page=2&per_page=50")
+    client.get_search(SEARCH)
+    assert _sent(client)[1] == f"https://app.pipecorn.com/api/v2/searches/{SEARCH}"
+
+
+@pytest.mark.parametrize("search_id, kwargs", [("../credits", {}), (SEARCH, {"page": 0}),
+                                               (SEARCH, {"per_page": 501}), (None, {})])
+def test_a_search_id_or_page_that_could_reshape_the_url_is_refused(client, search_id, kwargs):
+    with pytest.raises(ValueError):
+        client.get_search(search_id, **kwargs)
+    client.session.request.assert_not_called()
+
+
+def test_the_preview_goes_to_the_free_preview_on_the_database(client):
+    client.preview_people(included_companies=[104885158], job_titles=["head of sales"], keyword=" saas ")
+    method, url, kwargs = _sent(client)
+    assert (method, url) == ("POST", "https://app.pipecorn.com/api/v2/leads/advanced_search/preview")
+    assert kwargs["json"] == {"job_titles": ["head of sales"], "included_companies": ["104885158"],
+                              "keyword": "saas", "live": False}
+
+
+def test_a_preview_without_any_filter_is_refused(client):
+    with pytest.raises(ValueError, match="at least one filter"):
+        client.preview_people()
+    client.session.request.assert_not_called()
+
+
+def test_a_lead_is_served_without_its_contact_fields():
+    lead = {"lead": {"first_name": "Jane", "title": "CEO", "email": "j@example.test", "email_status": "valid",
+                     "phone": ["+33600000000"]}, "company": {"name": "Example"}}
+    assert without_contacts({"leads": [lead]}) == {
+        "leads": [{"lead": {"first_name": "Jane", "title": "CEO"}, "company": {"name": "Example"}}]}
+
+
+# --- company searches (database only) -------------------------------------------------------
+
+HOOK = "https://hooks.example.com/pipecorn"
+
+
+def test_a_company_search_goes_to_accounts_search_on_the_database(client):
+    client.search_companies(webhook_url=HOOK, name="SaaS", keyword=" saas ", company_size=["51-200"],
+                            naf_codes=["62.01Z"], min_headcount=50, limit=100)
+    method, url, kwargs = _sent(client)
+    assert (method, url) == ("POST", "https://app.pipecorn.com/api/v2/accounts/search")
+    assert kwargs["json"] == {"webhook_url": HOOK, "name": "SaaS", "keyword": "saas",
+                              "company_size": ["51-200"], "min_headcount": 50,
+                              "industry_codes": [{"system": "naf_rev2", "code": "62.01Z"}],
+                              "limit": 100, "live": False}
+
+
+@pytest.mark.parametrize("kwargs, words", [
+    ({"name": "x", "keyword": "saas"}, "webhook_url"),
+    ({"webhook_url": "ftp://x", "name": "x", "keyword": "saas"}, "webhook_url"),
+    ({"webhook_url": HOOK, "name": " ", "keyword": "saas"}, "name"),
+    ({"webhook_url": HOOK, "name": "x"}, "at least one filter"),
+    ({"webhook_url": HOOK, "name": "x", "company_size": ["50-200"]}, "unknown bands"),
+    ({"webhook_url": HOOK, "name": "x", "naf_codes": ["software"]}, "NAF"),
+    ({"webhook_url": HOOK, "name": "x", "min_headcount": -1}, "whole number"),
+    ({"webhook_url": HOOK, "name": "x", "keyword": "saas", "limit": 1001}, "1000"),
+])
+def test_a_company_search_pipecorn_would_refuse_is_refused_before_any_call(client, kwargs, words):
+    kwargs = {"webhook_url": None, **kwargs} if "webhook_url" not in kwargs else kwargs
+    with pytest.raises(ValueError, match=words):
+        client.search_companies(**kwargs)
+    client.session.request.assert_not_called()
+
+
+def test_a_company_list_is_read_by_its_id(client):
+    client.get_list(f" {SEARCH} ")
+    assert _sent(client)[:2] == ("GET", f"https://app.pipecorn.com/api/v2/lists/{SEARCH}")
+    with pytest.raises(ValueError):
+        client.get_list("../credits")
+
+
+def test_the_company_preview_is_free_and_on_the_database(client):
+    client.preview_companies(included_locations=["country:fr"], company_size=["201-500"])
+    method, url, kwargs = _sent(client)
+    assert (method, url) == ("POST", "https://app.pipecorn.com/api/v2/accounts/search/preview")
+    assert kwargs["json"] == {"included_locations": ["country:fr"], "company_size": ["201-500"],
+                              "live": False}
+    with pytest.raises(ValueError, match="at least one filter"):
+        client.preview_companies()

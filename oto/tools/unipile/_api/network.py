@@ -10,13 +10,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Optional
-from urllib.parse import quote
 
 from ..const import cursor_with_limit
 from ..errors import UnipileError
 from ..open_addresses import without_open_addresses
+from ...common.path_segment import path_segment as seg
 
+# Invitations to follow a company page go through LinkedIn's internal API, not
+# Unipile's: non-contractual, the address and the body can change upstream.
+_FOLLOW_INVITATIONS_URL = (
+    "https://www.linkedin.com/voyager/api/voyagerRelationshipsDashInvitations")
 
 # SYNTHETIC invitations cursor: `off:<offset>:<page fingerprint>`.
 #
@@ -188,6 +193,35 @@ class _NetworkMixin:
             "POST", self._acct("/users/me/relation-requests"), json=body
         ))
 
+    def invite_to_follow_company(self, company_id: str, provider_id: str) -> dict:
+        """Invite ONE member to follow a LinkedIn company page. No Unipile endpoint:
+        a raw request to LinkedIn's internal API, relayed by the generic proxy
+        (`linkedin_raw`). The connected account must be an admin of the page, the
+        member one of its 1st-degree connections; LinkedIn counts these
+        invitations against the page's own monthly credits.
+
+        `company_id` = the page's numeric id (digits only: it goes into the request
+        unescaped); `provider_id` = the member's provider id (`ACoA…`), never a slug."""
+        cid, pid = str(company_id).strip(), str(provider_id).strip()
+        if not cid.isdigit():
+            raise UnipileError(
+                "invite_to_follow_company: company_id is the page's numeric id.")
+        if not re.fullmatch(r"ACo[A-Za-z0-9_-]+", pid):
+            raise UnipileError(
+                "invite_to_follow_company: provider_id is the member's provider "
+                "id (ACoA…), not a slug.")
+        return self.linkedin_raw(
+            _FOLLOW_INVITATIONS_URL,
+            method="POST",
+            headers={"x-restli-method": "batch_create"},
+            query_params={
+                "inviter": f"(organizationUrn:urn%3Ali%3Afsd_company%3A{cid})"},
+            body={"elements": [{
+                "inviteeMember": f"urn:li:fsd_profile:{pid}",
+                "genericInvitationType": "ORGANIZATION",
+            }]},
+        )
+
     def handle_invitation(
         self, invitation_id: str, shared_secret: str, action: str = "accept"
     ) -> dict:
@@ -200,7 +234,7 @@ class _NetworkMixin:
         return self._request(
             "POST",
             self._acct(
-                f"/users/me/relation-requests/{quote(invitation_id, safe='')}/{verb}"
+                f"/users/me/relation-requests/{seg(invitation_id, 'invitation_id', slashes='refused')}/{verb}"
             ),
         )
 
@@ -209,6 +243,6 @@ class _NetworkMixin:
         return self._request(
             "POST",
             self._acct(
-                f"/users/me/relation-requests/{quote(invitation_id, safe='')}/cancel"
+                f"/users/me/relation-requests/{seg(invitation_id, 'invitation_id', slashes='refused')}/cancel"
             ),
         )

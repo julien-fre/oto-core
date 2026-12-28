@@ -850,6 +850,7 @@ export const getAccount = defineFunction({
     method: "GET",
     path: "/accounts/{email}",
     pathParams: ["email"],
+    pathSlashes: {"email": "refused"},
     query: {},
     body: {},
     headers: {},
@@ -1400,6 +1401,531 @@ export const pauseCampaign = defineFunction({
   },
 })
 
+export const createCampaign = defineFunction({
+  name: "instantly.create_campaign",
+  connector: "instantly",
+  class: "write",
+  act: true,
+  description: "Create a new campaign, not launched: it emails nobody until leads are added and activate_campaign starts it. name and campaign_schedule (one or more sending windows: name, timing from/to as HH:MM, days \"0\" Sunday to \"6\" Saturday, a timezone from Instantly's list) are required. sequences takes exactly one sequence (Instantly reads only the first) whose steps are emails: delay (the wait before the NEXT email, 0 on the last) and variants, each a subject and an HTML body (<br/> for a line break). A later step with an empty subject goes in the same thread. Variables are written {{name}}: the lead's own ({{firstName}}, {{companyName}}…) and its custom_variables, so a step whose subject is {{subject}} and body {{e1}} sends each lead the text written for them. email_list names the sending accounts (list_accounts). Answers the campaign with its id. Needs campaigns:create. In French: créer une campagne instantly, nouvelle campagne, créer une séquence d'emails.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["name", "campaign_schedule"],
+    "properties": {
+      "name": {"type": "string", "minLength": 1},
+      "campaign_schedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schedules"],
+        "properties": {
+          "schedules": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "timing", "days", "timezone"],
+              "properties": {
+                "name": {"type": "string", "minLength": 1},
+                "timing": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["from", "to"],
+                  "properties": {
+                    "from": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):([0-5][0-9])$"},
+                    "to": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):([0-5][0-9])$"}
+                  }
+                },
+                "days": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "description": "\"0\" Sunday to \"6\" Saturday: true sends that day.",
+                  "properties": {
+                    "0": {"type": "boolean"},
+                    "1": {"type": "boolean"},
+                    "2": {"type": "boolean"},
+                    "3": {"type": "boolean"},
+                    "4": {"type": "boolean"},
+                    "5": {"type": "boolean"},
+                    "6": {"type": "boolean"}
+                  }
+                },
+                "timezone": {
+                  "description": "Instantly's own list: Europe/Paris, America/New_York and America/Los_Angeles are not in it (Africa/Ceuta, America/Detroit and America/Boise are).",
+                  "enum": [
+                    "Etc/GMT+12",
+                    "Etc/GMT+11",
+                    "Etc/GMT+10",
+                    "America/Anchorage",
+                    "America/Dawson",
+                    "America/Creston",
+                    "America/Chihuahua",
+                    "America/Boise",
+                    "America/Belize",
+                    "America/Chicago",
+                    "America/Bahia_Banderas",
+                    "America/Regina",
+                    "America/Bogota",
+                    "America/Detroit",
+                    "America/Indiana/Marengo",
+                    "America/Caracas",
+                    "America/Asuncion",
+                    "America/Glace_Bay",
+                    "America/Campo_Grande",
+                    "America/Anguilla",
+                    "America/Santiago",
+                    "America/St_Johns",
+                    "America/Sao_Paulo",
+                    "America/Argentina/La_Rioja",
+                    "America/Araguaina",
+                    "America/Godthab",
+                    "America/Montevideo",
+                    "America/Bahia",
+                    "America/Noronha",
+                    "America/Scoresbysund",
+                    "Atlantic/Cape_Verde",
+                    "Africa/Casablanca",
+                    "America/Danmarkshavn",
+                    "Europe/Isle_of_Man",
+                    "Atlantic/Canary",
+                    "Africa/Abidjan",
+                    "Arctic/Longyearbyen",
+                    "Europe/Belgrade",
+                    "Africa/Ceuta",
+                    "Europe/Sarajevo",
+                    "Africa/Algiers",
+                    "Africa/Windhoek",
+                    "Asia/Nicosia",
+                    "Asia/Beirut",
+                    "Africa/Cairo",
+                    "Asia/Damascus",
+                    "Europe/Bucharest",
+                    "Africa/Blantyre",
+                    "Europe/Helsinki",
+                    "Europe/Istanbul",
+                    "Asia/Jerusalem",
+                    "Africa/Tripoli",
+                    "Asia/Amman",
+                    "Asia/Baghdad",
+                    "Europe/Kaliningrad",
+                    "Asia/Aden",
+                    "Africa/Addis_Ababa",
+                    "Europe/Kirov",
+                    "Europe/Astrakhan",
+                    "Asia/Tehran",
+                    "Asia/Dubai",
+                    "Asia/Baku",
+                    "Indian/Mahe",
+                    "Asia/Tbilisi",
+                    "Asia/Yerevan",
+                    "Asia/Kabul",
+                    "Antarctica/Mawson",
+                    "Asia/Yekaterinburg",
+                    "Asia/Karachi",
+                    "Asia/Kolkata",
+                    "Asia/Colombo",
+                    "Asia/Kathmandu",
+                    "Antarctica/Vostok",
+                    "Asia/Dhaka",
+                    "Asia/Rangoon",
+                    "Antarctica/Davis",
+                    "Asia/Novokuznetsk",
+                    "Asia/Hong_Kong",
+                    "Asia/Krasnoyarsk",
+                    "Asia/Brunei",
+                    "Australia/Perth",
+                    "Asia/Taipei",
+                    "Asia/Choibalsan",
+                    "Asia/Irkutsk",
+                    "Asia/Dili",
+                    "Asia/Pyongyang",
+                    "Australia/Adelaide",
+                    "Australia/Darwin",
+                    "Australia/Brisbane",
+                    "Australia/Melbourne",
+                    "Antarctica/DumontDUrville",
+                    "Australia/Currie",
+                    "Asia/Chita",
+                    "Antarctica/Macquarie",
+                    "Asia/Sakhalin",
+                    "Pacific/Auckland",
+                    "Etc/GMT-12",
+                    "Pacific/Fiji",
+                    "Asia/Anadyr",
+                    "Asia/Kamchatka",
+                    "Etc/GMT-13",
+                    "Pacific/Apia"
+                  ]
+                }
+              }
+            }
+          },
+          "start_date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "YYYY-MM-DD, in the campaign's timezone."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "YYYY-MM-DD, in the campaign's timezone."
+          }
+        }
+      },
+      "sequences": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 1,
+        "description": "Exactly one sequence: Instantly reads only the first.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["steps"],
+          "properties": {
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "delay", "variants"],
+                "properties": {
+                  "type": {"enum": ["email"]},
+                  "delay": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 527040,
+                    "description": "Wait after this step's email before the NEXT step's, in delay_unit; 0 on the last step."
+                  },
+                  "delay_unit": {"enum": ["minutes", "hours", "days"], "description": "days when absent."},
+                  "variants": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["subject", "body"],
+                      "properties": {
+                        "subject": {
+                          "type": "string",
+                          "description": "Empty on a later step: it goes in the same thread."
+                        },
+                        "body": {"type": "string", "minLength": 1, "description": "HTML; <br/> for a line break."},
+                        "v_disabled": {"type": "boolean"}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "email_list": {
+        "type": "array",
+        "minItems": 1,
+        "items": {"type": "string", "pattern": "^\\S+@\\S+$", "personal": true},
+        "description": "The sending accounts, by email (list_accounts)."
+      },
+      "daily_limit": {"type": "number", "minimum": 0, "description": "Emails a day, at most, for the campaign."},
+      "email_gap": {"type": "number", "minimum": 0, "description": "Minutes between two emails."},
+      "random_wait_max": {"type": "number", "minimum": 0, "description": "Up to this many more minutes, at random."},
+      "text_only": {"type": "boolean"},
+      "first_email_text_only": {"type": "boolean"},
+      "stop_on_reply": {"type": "boolean"},
+      "stop_on_auto_reply": {"type": "boolean"},
+      "stop_for_company": {"type": "boolean", "description": "A reply from one lead stops the others of the company."},
+      "link_tracking": {"type": "boolean"},
+      "open_tracking": {"type": "boolean"},
+      "prioritize_new_leads": {"type": "boolean"},
+      "insert_unsubscribe_header": {"type": "boolean"}
+    }
+  },
+  examples: [
+    { title: "A draft whose three emails are written per lead", input: {"name": "Spring outreach", "campaign_schedule": {"schedules": [{"name": "Weekdays", "timing": {"from": "09:00", "to": "17:00"}, "days": {"1": true, "2": true, "3": true, "4": true, "5": true}, "timezone": "America/Chicago"}]}, "sequences": [{"steps": [{"type": "email", "delay": 3, "variants": [{"subject": "{{subject}}", "body": "{{e1}}"}]}, {"type": "email", "delay": 4, "variants": [{"subject": "", "body": "{{e2}}"}]}, {"type": "email", "delay": 0, "variants": [{"subject": "", "body": "{{e3}}"}]}]}], "email_list": ["jane@example.com"], "text_only": true, "stop_on_reply": true, "open_tracking": false} },
+  ],
+  refusals: [
+    { code: "scope_missing", when: 403, message: "The Instantly API key lacks campaigns:create (or campaigns:all, all:create, all:all): a read-only key refuses this action. Create a key with it in Settings, Integrations, API keys." },
+  ],
+  request: {
+    method: "POST",
+    path: "/campaigns",
+    pathParams: [],
+    query: {},
+    body: {"name": "name", "campaign_schedule": "campaign_schedule", "sequences": "sequences", "email_list": "email_list", "daily_limit": "daily_limit", "email_gap": "email_gap", "random_wait_max": "random_wait_max", "text_only": "text_only", "first_email_text_only": "first_email_text_only", "stop_on_reply": "stop_on_reply", "stop_on_auto_reply": "stop_on_auto_reply", "stop_for_company": "stop_for_company", "link_tracking": "link_tracking", "open_tracking": "open_tracking", "prioritize_new_leads": "prioritize_new_leads", "insert_unsubscribe_header": "insert_unsubscribe_header"},
+    headers: {},
+  },
+})
+
+export const updateCampaign = defineFunction({
+  name: "instantly.update_campaign",
+  connector: "instantly",
+  class: "sensitive",
+  act: true,
+  description: "Change the given fields of one campaign; the others are kept. Its sequence (sequences, as create_campaign takes it) is what the campaign emails from then on, and in a launched campaign an added step reactivates the leads it completed (skip_lead_reactivation true keeps them completed); read the campaign with get_campaign first. Also the name, schedule, sending accounts (email_list), limits and tracking. Answers the campaign. Needs campaigns:update. In French: modifier une campagne instantly, changer la séquence, modifier les emails d'une campagne.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["campaign_id"],
+    "minProperties": 2,
+    "properties": {
+      "campaign_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      },
+      "name": {"type": "string", "minLength": 1},
+      "campaign_schedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schedules"],
+        "properties": {
+          "schedules": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "timing", "days", "timezone"],
+              "properties": {
+                "name": {"type": "string", "minLength": 1},
+                "timing": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["from", "to"],
+                  "properties": {
+                    "from": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):([0-5][0-9])$"},
+                    "to": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):([0-5][0-9])$"}
+                  }
+                },
+                "days": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "description": "\"0\" Sunday to \"6\" Saturday: true sends that day.",
+                  "properties": {
+                    "0": {"type": "boolean"},
+                    "1": {"type": "boolean"},
+                    "2": {"type": "boolean"},
+                    "3": {"type": "boolean"},
+                    "4": {"type": "boolean"},
+                    "5": {"type": "boolean"},
+                    "6": {"type": "boolean"}
+                  }
+                },
+                "timezone": {
+                  "description": "Instantly's own list: Europe/Paris, America/New_York and America/Los_Angeles are not in it (Africa/Ceuta, America/Detroit and America/Boise are).",
+                  "enum": [
+                    "Etc/GMT+12",
+                    "Etc/GMT+11",
+                    "Etc/GMT+10",
+                    "America/Anchorage",
+                    "America/Dawson",
+                    "America/Creston",
+                    "America/Chihuahua",
+                    "America/Boise",
+                    "America/Belize",
+                    "America/Chicago",
+                    "America/Bahia_Banderas",
+                    "America/Regina",
+                    "America/Bogota",
+                    "America/Detroit",
+                    "America/Indiana/Marengo",
+                    "America/Caracas",
+                    "America/Asuncion",
+                    "America/Glace_Bay",
+                    "America/Campo_Grande",
+                    "America/Anguilla",
+                    "America/Santiago",
+                    "America/St_Johns",
+                    "America/Sao_Paulo",
+                    "America/Argentina/La_Rioja",
+                    "America/Araguaina",
+                    "America/Godthab",
+                    "America/Montevideo",
+                    "America/Bahia",
+                    "America/Noronha",
+                    "America/Scoresbysund",
+                    "Atlantic/Cape_Verde",
+                    "Africa/Casablanca",
+                    "America/Danmarkshavn",
+                    "Europe/Isle_of_Man",
+                    "Atlantic/Canary",
+                    "Africa/Abidjan",
+                    "Arctic/Longyearbyen",
+                    "Europe/Belgrade",
+                    "Africa/Ceuta",
+                    "Europe/Sarajevo",
+                    "Africa/Algiers",
+                    "Africa/Windhoek",
+                    "Asia/Nicosia",
+                    "Asia/Beirut",
+                    "Africa/Cairo",
+                    "Asia/Damascus",
+                    "Europe/Bucharest",
+                    "Africa/Blantyre",
+                    "Europe/Helsinki",
+                    "Europe/Istanbul",
+                    "Asia/Jerusalem",
+                    "Africa/Tripoli",
+                    "Asia/Amman",
+                    "Asia/Baghdad",
+                    "Europe/Kaliningrad",
+                    "Asia/Aden",
+                    "Africa/Addis_Ababa",
+                    "Europe/Kirov",
+                    "Europe/Astrakhan",
+                    "Asia/Tehran",
+                    "Asia/Dubai",
+                    "Asia/Baku",
+                    "Indian/Mahe",
+                    "Asia/Tbilisi",
+                    "Asia/Yerevan",
+                    "Asia/Kabul",
+                    "Antarctica/Mawson",
+                    "Asia/Yekaterinburg",
+                    "Asia/Karachi",
+                    "Asia/Kolkata",
+                    "Asia/Colombo",
+                    "Asia/Kathmandu",
+                    "Antarctica/Vostok",
+                    "Asia/Dhaka",
+                    "Asia/Rangoon",
+                    "Antarctica/Davis",
+                    "Asia/Novokuznetsk",
+                    "Asia/Hong_Kong",
+                    "Asia/Krasnoyarsk",
+                    "Asia/Brunei",
+                    "Australia/Perth",
+                    "Asia/Taipei",
+                    "Asia/Choibalsan",
+                    "Asia/Irkutsk",
+                    "Asia/Dili",
+                    "Asia/Pyongyang",
+                    "Australia/Adelaide",
+                    "Australia/Darwin",
+                    "Australia/Brisbane",
+                    "Australia/Melbourne",
+                    "Antarctica/DumontDUrville",
+                    "Australia/Currie",
+                    "Asia/Chita",
+                    "Antarctica/Macquarie",
+                    "Asia/Sakhalin",
+                    "Pacific/Auckland",
+                    "Etc/GMT-12",
+                    "Pacific/Fiji",
+                    "Asia/Anadyr",
+                    "Asia/Kamchatka",
+                    "Etc/GMT-13",
+                    "Pacific/Apia"
+                  ]
+                }
+              }
+            }
+          },
+          "start_date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "YYYY-MM-DD, in the campaign's timezone."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "YYYY-MM-DD, in the campaign's timezone."
+          }
+        }
+      },
+      "sequences": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 1,
+        "description": "Exactly one sequence: Instantly reads only the first.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["steps"],
+          "properties": {
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "delay", "variants"],
+                "properties": {
+                  "type": {"enum": ["email"]},
+                  "delay": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 527040,
+                    "description": "Wait after this step's email before the NEXT step's, in delay_unit; 0 on the last step."
+                  },
+                  "delay_unit": {"enum": ["minutes", "hours", "days"], "description": "days when absent."},
+                  "variants": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["subject", "body"],
+                      "properties": {
+                        "subject": {
+                          "type": "string",
+                          "description": "Empty on a later step: it goes in the same thread."
+                        },
+                        "body": {"type": "string", "minLength": 1, "description": "HTML; <br/> for a line break."},
+                        "v_disabled": {"type": "boolean"}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "email_list": {
+        "type": "array",
+        "minItems": 1,
+        "items": {"type": "string", "pattern": "^\\S+@\\S+$", "personal": true},
+        "description": "The sending accounts, by email (list_accounts)."
+      },
+      "daily_limit": {"type": "number", "minimum": 0, "description": "Emails a day, at most, for the campaign."},
+      "email_gap": {"type": "number", "minimum": 0, "description": "Minutes between two emails."},
+      "random_wait_max": {"type": "number", "minimum": 0, "description": "Up to this many more minutes, at random."},
+      "text_only": {"type": "boolean"},
+      "first_email_text_only": {"type": "boolean"},
+      "stop_on_reply": {"type": "boolean"},
+      "stop_on_auto_reply": {"type": "boolean"},
+      "stop_for_company": {"type": "boolean", "description": "A reply from one lead stops the others of the company."},
+      "link_tracking": {"type": "boolean"},
+      "open_tracking": {"type": "boolean"},
+      "prioritize_new_leads": {"type": "boolean"},
+      "insert_unsubscribe_header": {"type": "boolean"},
+      "skip_lead_reactivation": {
+        "type": "boolean",
+        "description": "true: a step added to a launched campaign does not reactivate the leads it completed."
+      }
+    }
+  },
+  examples: [
+    { title: "A new daily limit", input: {"campaign_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "daily_limit": 40} },
+  ],
+  refusals: [
+    { code: "scope_missing", when: 403, message: "The Instantly API key lacks campaigns:update (or campaigns:all, all:update, all:all): a read-only key refuses this action. Create a key with it in Settings, Integrations, API keys." },
+    { code: "campaign_not_found", when: 404, message: "No campaign with this id in this Instantly workspace." },
+  ],
+  request: {
+    method: "PATCH",
+    path: "/campaigns/{campaign_id}",
+    pathParams: ["campaign_id"],
+    query: {},
+    body: {"name": "name", "campaign_schedule": "campaign_schedule", "sequences": "sequences", "email_list": "email_list", "daily_limit": "daily_limit", "email_gap": "email_gap", "random_wait_max": "random_wait_max", "text_only": "text_only", "first_email_text_only": "first_email_text_only", "stop_on_reply": "stop_on_reply", "stop_on_auto_reply": "stop_on_auto_reply", "stop_for_company": "stop_for_company", "link_tracking": "link_tracking", "open_tracking": "open_tracking", "prioritize_new_leads": "prioritize_new_leads", "insert_unsubscribe_header": "insert_unsubscribe_header", "skip_lead_reactivation": "skip_lead_reactivation"},
+    headers: {},
+  },
+  confirm: { summary: "Change Instantly campaign {campaign_id}: what it emails, to whom or when may change." },
+})
+
 export const replyToEmail = defineFunction({
   name: "instantly.reply_to_email",
   connector: "instantly",
@@ -1583,7 +2109,7 @@ export const connector = defineConnector({
   name: "instantly",
   label: "Instantly",
   namespace: "instantly",
-  version: "1.0.2",
+  version: "1.1.2",
   apiVersion: "v2",
   logoDomain: "instantly.ai",
   logo: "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",
@@ -1636,6 +2162,8 @@ export const connector = defineConnector({
     addBlockListEntry,
     activateCampaign,
     pauseCampaign,
+    createCampaign,
+    updateCampaign,
     replyToEmail,
     markThreadAsRead,
     createWebhook,

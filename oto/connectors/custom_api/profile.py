@@ -7,7 +7,7 @@ needs and to what never touches the resources of the host (docs/conception/custo
    authentication modes (`custom_api_auth_not_supported`), every address in https towards an external host
    (`custom_api_base_url_not_https`, `custom_api_base_url_internal`: the host is read as written, without DNS; the
    host guards the resolved address at each call), the reserved prefix (`custom_api_name_reserved`), no header that
-   authenticates or routes (`custom_api_header_authenticates`), the bounds (`custom_api_too_large`) and the examples
+   authenticates, routes or frames the request, nor a key in such a header (`custom_api_header_authenticates`), the bounds (`custom_api_too_large`) and the examples
    (`custom_api_example_missing`);
 2. the schema of the format, `connectors/connector.schema.json`, each error with its path (`custom_api_schema_invalid`),
    except where the profile already named the problem;
@@ -30,6 +30,7 @@ from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator
 
+from oto.tools.common.request_headers import reserved_header
 from oto.tools.common.url_guard import non_public
 
 from ..rules.body import BODY_REFUSALS, LIST_BODY_REFUSALS, NESTED_BODY_REFUSALS
@@ -98,6 +99,8 @@ FUNCTION_KEYS = (
 AUTH_KINDS = ("none", "api_key", "bearer", "basic", "oauth2_client_credentials", "oauth2_user")
 #: Keys of `auth` that need settings or access levels, which the profile has not.
 AUTH_REFUSED = ("token_urls", "access_levels", "scope_implies", "default_level", "from_token")
+#: The admitted kinds that send a token, whose Authorization prefix a definition does not change.
+TOKEN_KINDS = ("oauth2_client_credentials", "oauth2_user")
 MODES = ("byo_user", "byo_org")
 #: Inside an admitted block, what is refused: a file sent (in a multipart part, related or not, or encoded in the JSON
 #: body), a message built by the host (with its attachments), a file rendered, a balance read by the probe.
@@ -106,8 +109,9 @@ OUTPUT_REFUSED = ("file",)
 PROBE_REFUSED = ("balance",)
 #: The API's own two steps (`confirm.by: host`) belong to the host profile.
 CONFIRM_REFUSED = ("by",)
-#: Headers that carry an identity or route the request: never a constant nor an argument of a definition.
-FORBIDDEN_HEADERS = ("authorization", "cookie", "set-cookie", "host", "proxy-authorization", "x-api-key", "api-key")
+#: Headers that carry an identity: never a constant nor an argument of a definition, no more than those that route or
+#: frame the request (`oto.tools.common.request_headers.reserved_header`), which do not carry its key either.
+IDENTITY_HEADERS = ("authorization", "cookie", "set-cookie", "x-api-key", "api-key")
 #: Host names that only resolve inside a network.
 INTERNAL_SUFFIXES = (".localhost", ".local", ".internal", ".intranet", ".lan", ".home.arpa", ".corp", ".private")
 #: The rules that have their own code, read in the message of a broken one.
@@ -178,18 +182,41 @@ def _auth_header_name(auth: object) -> str | None:
         return None
 
 
+def _header_templates(headers: object, at: tuple) -> list[Problem]:
+    """The connector headers that cite a setting (`{name}`): a definition has no settings to resolve them on."""
+    if not isinstance(headers, dict):
+        return []
+    return [
+        Problem(
+            p.KEY_NOT_ALLOWED,
+            dotted(at + (name,)),
+            "a Custom API header is fixed: a template cites settings, which a definition has not",
+        )
+        for name, value in headers.items()
+        if isinstance(value, str) and "{" in value
+    ]
+
+
 def _headers(headers: object, at: tuple, auth_header: str | None) -> list[Problem]:
     if not isinstance(headers, dict):
         return []
     out = []
     for name in headers:
         low = str(name).lower()
-        if low in FORBIDDEN_HEADERS or low.startswith("proxy-") or (auth_header and low == auth_header.lower()):
+        if reserved_header(low):
             out.append(
                 Problem(
                     p.HEADER_AUTHENTICATES,
                     dotted(at + (name,)),
-                    f"the header {name!r} authenticates or routes the request: the secret lives in the "
+                    f"the header {name!r} routes or frames the request: never in a definition",
+                )
+            )
+        elif low in IDENTITY_HEADERS or (auth_header and low == auth_header.lower()):
+            out.append(
+                Problem(
+                    p.HEADER_AUTHENTICATES,
+                    dotted(at + (name,)),
+                    f"the header {name!r} authenticates the request: the secret lives in the "
                     "vault, never in a definition",
                 )
             )
@@ -225,8 +252,25 @@ def _connector_problems(connector: object) -> list[Problem]:
                 )
             )
         out += _refused_keys(auth, AUTH_REFUSED, at + ("auth",), "a definition has neither settings nor access levels")
+        if kind in TOKEN_KINDS and "prefix" in auth:
+            out.append(
+                Problem(
+                    p.KEY_NOT_ALLOWED,
+                    dotted(at + ("auth", "prefix")),
+                    "'prefix' is not admitted in a Custom API definition: its token is sent as Bearer",
+                )
+            )
         for key in ("token_url", "authorize_url"):
             out += _address(auth.get(key), at + ("auth", key))
+        header = _auth_header_name(auth)
+        if isinstance(header, str) and reserved_header(header):
+            out.append(
+                Problem(
+                    p.HEADER_AUTHENTICATES,
+                    dotted(at + ("auth", "name")),
+                    f"the header {header!r} routes or frames the request: it cannot carry the key",
+                )
+            )
         identity = auth.get("identity")
         if isinstance(identity, dict):
             out += _address(identity.get("url"), at + ("auth", "identity", "url"))
@@ -254,6 +298,7 @@ def _connector_problems(connector: object) -> list[Problem]:
             if isinstance(field, dict) and field.get("holder", "account") != "account"
         ]
     out += _refused_keys(connector.get("probe"), PROBE_REFUSED, at + ("probe",), "a Custom API has no paid balance")
+    out += _header_templates(connector.get("headers"), at + ("headers",))
     out += _headers(connector.get("headers"), at + ("headers",), _auth_header_name(auth))
     return out
 

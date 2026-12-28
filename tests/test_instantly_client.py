@@ -17,6 +17,9 @@ from oto.tools.instantly import without_attachment_urls, without_webhook_headers
 
 CAMPAIGN = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
 LIST = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d"
+SCHEDULE = {"schedules": [{"name": "Weekdays", "timing": {"from": "09:00", "to": "17:00"},
+                           "days": {"1": True}, "timezone": "America/Chicago"}]}
+STEP = {"type": "email", "delay": 0, "variants": [{"subject": "Hi", "body": "Hello"}]}
 
 
 class _Resp:
@@ -163,6 +166,20 @@ def test_create_webhook_sends_headers_given_by_the_consumer_and_never_returns_th
     (lambda c: c.create_webhook("https://hooks.example.com/i"), "event_type"),
     (lambda c: c.create_webhook("https://hooks.example.com/i", event_type="reply"), "event_type"),
     (lambda c: c.delete_webhook("w-1"), "webhook_id"),
+    (lambda c: c.create_campaign("Spring", None), "campaign_schedule"),
+    (lambda c: c.create_campaign("Spring", {"schedules": []}), "campaign_schedule"),
+    (lambda c: c.create_campaign("", SCHEDULE), "name"),
+    (lambda c: c.create_campaign("Spring", SCHEDULE, sequences=[]), "sequences"),
+    (lambda c: c.create_campaign("Spring", SCHEDULE, sequences=[{"steps": [STEP]}, {"steps": [STEP]}]), "sequences"),
+    (lambda c: c.create_campaign("Spring", SCHEDULE, sequences=[{"steps": []}]), "steps"),
+    (lambda c: c.create_campaign("Spring", SCHEDULE, sequences=[{"steps": [{"type": "email", "delay": 0,
+                                                                         "variants": [{"subject": "Hi"}]}]}]),
+     "variants"),
+    (lambda c: c.create_campaign("Spring", SCHEDULE, daily_limit=-1), "daily_limit"),
+    (lambda c: c.create_campaign("Spring", SCHEDULE, email_gap=True), "email_gap"),
+    (lambda c: c.update_campaign(CAMPAIGN, random_wait_max="5"), "random_wait_max"),
+    (lambda c: c.update_campaign(CAMPAIGN), "at least one field"),
+    (lambda c: c.update_campaign("../x", name="Spring"), "campaign_id"),
 ])
 def test_a_bad_argument_is_refused_before_any_call(cli, sent, call, name):
     with pytest.raises(ValueError, match=name):

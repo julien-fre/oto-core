@@ -43,8 +43,9 @@ from urllib.parse import urlsplit
 
 import requests
 
+from ..common.integer_id import integer_id
 from ..common import raise_for_upstream
-from ..common.url_guard import assert_public_https_url, refuse_redirect
+from ..common.url_guard import assert_public_https_url, pinned_session, refuse_redirect, require_guarded
 from ..common.credentials import require
 from . import auth
 from .schema import Schema, check_identifier
@@ -107,10 +108,12 @@ class ThreeCXClient:
         reads one from the environment.
 
         `session`: the `requests.Session` the token requests AND the API calls go
-        out through, when the consumer supplies one (e.g. a session whose
-        transport checks each destination at connection time). Absent, a fresh
-        session for the API calls and module-level `requests` for the token, as
-        before.
+        out through, when the consumer supplies one; it must guard its
+        connections (the marker `guarded_transport`, `require_guarded`, else
+        `ValueError`), and stays the consumer's: `close` leaves it open.
+        Absent, the pinned transport of the common guard (`pinned_session`),
+        for the API calls as for the token, closed by `close` (or at the end
+        of a `with` block).
         """
         self.base_url = _base_url(require(base_url, "THREECX_BASE_URL"))
         if client_id:
@@ -125,8 +128,23 @@ class ThreeCXClient:
             self._creds = {"username": self.username, "password": secret}
             identity = f"user:{self.username}"
         self._key = auth.cred_key(self.base_url, identity, secret)
+        if session is not None:
+            require_guarded(session, self.base_url)
         self._token_session = session
-        self.session = session if session is not None else requests.Session()
+        self._owns_session = session is None
+        self.session = session if session is not None else pinned_session()
+
+    def close(self) -> None:
+        """Close the session of the API calls when the client opened it (the pinned one); a session supplied by the
+        consumer is left open."""
+        if self._owns_session:
+            self.session.close()
+
+    def __enter__(self) -> "ThreeCXClient":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
 
     # ------------------------------------------------------------------
     # transport
@@ -206,7 +224,7 @@ class ThreeCXClient:
         Returns:
             `{"content": bytes, "content_type": str, "filename": str}`.
         """
-        rec_id = int(rec_id)
+        rec_id = integer_id(rec_id, "rec_id")
         resp = self._request(f"/Recordings/Pbx.DownloadRecording(recId={rec_id})",
                              accept="audio/*")
         return {"content": resp.content,

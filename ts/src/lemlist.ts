@@ -1287,6 +1287,7 @@ export const deleteLead = defineFunction({
     method: "DELETE",
     path: "/campaigns/{campaign_id}/leads/{email}",
     pathParams: ["campaign_id", "email"],
+    pathSlashes: {"email": "refused"},
     query: {"action": "action"},
     body: {},
     headers: {},
@@ -1349,6 +1350,7 @@ export const getLeadByEmail = defineFunction({
     method: "GET",
     path: "/leads/{email}",
     pathParams: ["email"],
+    pathSlashes: {"email": "refused"},
     query: {"version": "version"},
     body: {},
     headers: {},
@@ -1807,6 +1809,58 @@ export const deleteActivityRecordingTranscript = defineFunction({
   confirm: { summary: "Delete the recording transcript of activity {activity_id}." },
 })
 
+export const getCall = defineFunction({
+  name: "lemlist.get_call",
+  connector: "lemlist",
+  class: "read",
+  act: false,
+  description: "Read one call back by its id (the call's _id, act_..., the same id as its activity) or its externalId: direction, from, to, startedAt, endedAt, duration in seconds, callStatus (a key of list_call_statuses), note, phoneProvider (twilio for lemlist's own dialer, aircall, ringover, api), hasRecording, hasTranscript, the contact, lead, campaign, task and user ids, and two signed links that expire 24 hours later: recordingUrl (MP3) and transcriptUrl (JSON text and utterances). No route lists calls: find them in the activities (aircallDone, callTranscriptDone...). In French: relire un appel lemlist, détail d'un appel, enregistrement et transcription d'un appel.",
+  schema: {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["call_id"],
+    "properties": {
+      "call_id": {"type": "string", "minLength": 1, "description": "The call's _id (act_...) or its externalId."}
+    }
+  },
+  examples: [
+    { title: "One call", input: {"call_id": "act_example1"} },
+  ],
+  refusals: [],
+  request: {
+    method: "GET",
+    path: "/calls/{call_id}",
+    pathParams: ["call_id"],
+    pathSlashes: {"call_id": "encoded"},
+    query: {},
+    body: {},
+    headers: {},
+  },
+  cost: { per: "request" },
+})
+
+export const listCallStatuses = defineFunction({
+  name: "lemlist.list_call_statuses",
+  connector: "lemlist",
+  class: "read",
+  act: false,
+  description: "The team's call outcomes, custom ones included: key (what a call's callStatus holds), label, and whether the outcome counts as answered, positive or negative, and pauses the lead's campaigns. In French: issues d'appel de l'équipe, statuts d'appel lemlist.",
+  schema: {"type": "object", "additionalProperties": false, "properties": {}},
+  examples: [
+    { title: "The call outcomes", input: {} },
+  ],
+  refusals: [],
+  request: {
+    method: "GET",
+    path: "/call-statuses",
+    pathParams: [],
+    query: {},
+    body: {},
+    headers: {},
+  },
+  cost: { per: "request" },
+})
+
 export const getCampaignStatsV2 = defineFunction({
   name: "lemlist.get_campaign_stats_v2",
   connector: "lemlist",
@@ -1990,6 +2044,7 @@ export const addUnsubscribe = defineFunction({
     method: "POST",
     path: "/v2/unsubscribes/variables/{email}",
     pathParams: ["email"],
+    pathSlashes: {"email": "refused"},
     query: {},
     body: {},
     headers: {},
@@ -2025,6 +2080,7 @@ export const deleteUnsubscribe = defineFunction({
     method: "DELETE",
     path: "/v2/unsubscribes/variables/{email}",
     pathParams: ["email"],
+    pathSlashes: {"email": "refused"},
     query: {},
     body: {},
     headers: {},
@@ -2089,6 +2145,7 @@ export const getUnsubscribedVariable = defineFunction({
     method: "GET",
     path: "/v2/unsubscribes/variables/{value}",
     pathParams: ["value"],
+    pathSlashes: {"value": "encoded"},
     query: {},
     body: {},
     headers: {},
@@ -2123,6 +2180,7 @@ export const unsubscribeVariable = defineFunction({
     method: "POST",
     path: "/v2/unsubscribes/variables/{value}",
     pathParams: ["value"],
+    pathSlashes: {"value": "encoded"},
     query: {},
     body: {},
     headers: {},
@@ -2158,6 +2216,7 @@ export const resubscribeVariable = defineFunction({
     method: "DELETE",
     path: "/v2/unsubscribes/variables/{value}",
     pathParams: ["value"],
+    pathSlashes: {"value": "encoded"},
     query: {},
     body: {},
     headers: {},
@@ -2355,6 +2414,7 @@ export const getContact = defineFunction({
     method: "GET",
     path: "/contacts/{id_or_email}",
     pathParams: ["id_or_email"],
+    pathSlashes: {"id_or_email": "refused"},
     query: {},
     body: {},
     headers: {},
@@ -2461,6 +2521,7 @@ export const deleteContact = defineFunction({
     method: "DELETE",
     path: "/contacts/{id_or_email}",
     pathParams: ["id_or_email"],
+    pathSlashes: {"id_or_email": "refused"},
     query: {},
     body: {},
     headers: {},
@@ -3723,6 +3784,7 @@ export const setCampaignExportEmail = defineFunction({
     method: "PUT",
     path: "/campaigns/{campaign_id}/export/{export_id}/email/{email}",
     pathParams: ["campaign_id", "export_id", "email"],
+    pathSlashes: {"email": "refused"},
     query: {},
     body: {},
     headers: {},
@@ -3771,12 +3833,18 @@ export const searchPeopleDatabase = defineFunction({
   connector: "lemlist",
   class: "read",
   act: false,
-  description: "Search the shared people database by filters (vocabulary from get_database_filters) or free text, one page. In French: chercher des personnes dans la base lemlist, trouver des prospects dans la base.",
+  description: "Search the shared people database by filters (vocabulary from get_database_filters) or free text, one page. Free: the paid LinkedIn post engagement filter (linkedinPostEngagement) is refused. In French: chercher des personnes dans la base lemlist, trouver des prospects dans la base.",
   schema: {
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "filters": {"type": "array", "items": {"type": "object"}},
+      "filters": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "not": {"required": ["filterId"], "properties": {"filterId": {"const": "linkedinPostEngagement"}}}
+        }
+      },
       "page": {"type": "integer", "minimum": 1, "description": "Page number, from 1."},
       "size": {"type": "integer", "minimum": 1},
       "excludes": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
@@ -4645,7 +4713,7 @@ export const connector = defineConnector({
   name: "lemlist",
   label: "lemlist",
   namespace: "lemlist",
-  version: "1.6.3",
+  version: "2.0.1",
   apiVersion: "v1 and v2 routes",
   logoDomain: "lemlist.com",
   logo: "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",
@@ -4659,6 +4727,7 @@ export const connector = defineConnector({
   errors: [
     { status: 400, code: "invalid_request", message: "lemlist rejected the request: its message says why (a campaign already running, a lead already launched, a malformed field).", retryable: false },
     { status: 401, code: "key_refused", message: "lemlist refused the API key: unknown or revoked.", retryable: false, marksAccount: "credential_rejected" },
+    { status: 402, code: "payment_required", message: "lemlist refused this call for payment: the team's plan does not include it (the calls API, for one).", retryable: false },
     { status: 403, code: "forbidden", message: "lemlist refused this call for this key: the plan or the user's rights do not include it.", retryable: false },
     { status: 404, code: "not_found", message: "Not found in lemlist: wrong id, or not in this team.", retryable: false },
     { status: 429, code: "rate_limited", message: "lemlist rate limit reached (20 requests per 2 seconds per key): wait, then retry.", retryable: true },
@@ -4708,6 +4777,8 @@ export const connector = defineConnector({
     enrichLead,
     getActivities,
     deleteActivityRecordingTranscript,
+    getCall,
+    listCallStatuses,
     getCampaignStatsV2,
     getBatchCampaignStats,
     getCampaignReports,

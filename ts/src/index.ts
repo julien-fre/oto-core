@@ -13,18 +13,22 @@ import * as companiesHouse from "./companies_house"
 import * as crisp from "./crisp"
 import * as dataforseo from "./dataforseo"
 import * as demodesk from "./demodesk"
+import * as discord from "./discord"
 import * as dropcontact from "./dropcontact"
 import * as elevenlabs from "./elevenlabs"
+import * as emailbison from "./emailbison"
 import * as fillout from "./fillout"
 import * as fod from "./fod"
 import * as folk from "./folk"
 import * as fullenrich from "./fullenrich"
 import * as gmail from "./gmail"
+import * as gocardless from "./gocardless"
 import * as googleCalendar from "./google_calendar"
 import * as googleDocs from "./google_docs"
 import * as googleDrive from "./google_drive"
 import * as googleSearchConsole from "./google_search_console"
 import * as googleSheets from "./google_sheets"
+import * as googleSlides from "./google_slides"
 import * as granola from "./granola"
 import * as heyreach from "./heyreach"
 import * as higgsfield from "./higgsfield"
@@ -38,6 +42,7 @@ import * as linear from "./linear"
 import * as linkedinUnipile from "./linkedin_unipile"
 import * as mailpool from "./mailpool"
 import * as malibou from "./malibou"
+import * as mento from "./mento"
 import * as metaAds from "./meta_ads"
 import * as metricool from "./metricool"
 import * as microsoft from "./microsoft"
@@ -50,8 +55,10 @@ import * as notion from "./notion"
 import * as openai from "./openai"
 import * as origami from "./origami"
 import * as pappers from "./pappers"
+import * as pastel from "./pastel"
 import * as pennylane from "./pennylane"
 import * as pennylaneFirm from "./pennylane_firm"
+import * as pharow from "./pharow"
 import * as pipecorn from "./pipecorn"
 import * as qonto from "./qonto"
 import * as salesforce from "./salesforce"
@@ -60,12 +67,16 @@ import * as seranking from "./seranking"
 import * as serper from "./serper"
 import * as sirene from "./sirene"
 import * as sivan from "./sivan"
+import * as skipcall from "./skipcall"
 import * as slack from "./slack"
 import * as slackUser from "./slack_user"
 import * as threecx from "./threecx"
 import * as typeform from "./typeform"
 import * as wttjAts from "./wttj_ats"
 import * as yousign from "./yousign"
+import * as zohoanalytics from "./zohoanalytics"
+import * as zohocrm from "./zohocrm"
+import * as zohodesk from "./zohodesk"
 import type { Connector } from "./types"
 
 export { affinity }
@@ -82,18 +93,22 @@ export { companiesHouse }
 export { crisp }
 export { dataforseo }
 export { demodesk }
+export { discord }
 export { dropcontact }
 export { elevenlabs }
+export { emailbison }
 export { fillout }
 export { fod }
 export { folk }
 export { fullenrich }
 export { gmail }
+export { gocardless }
 export { googleCalendar }
 export { googleDocs }
 export { googleDrive }
 export { googleSearchConsole }
 export { googleSheets }
+export { googleSlides }
 export { granola }
 export { heyreach }
 export { higgsfield }
@@ -107,6 +122,7 @@ export { linear }
 export { linkedinUnipile }
 export { mailpool }
 export { malibou }
+export { mento }
 export { metaAds }
 export { metricool }
 export { microsoft }
@@ -119,8 +135,10 @@ export { notion }
 export { openai }
 export { origami }
 export { pappers }
+export { pastel }
 export { pennylane }
 export { pennylaneFirm }
+export { pharow }
 export { pipecorn }
 export { qonto }
 export { salesforce }
@@ -129,12 +147,16 @@ export { seranking }
 export { serper }
 export { sirene }
 export { sivan }
+export { skipcall }
 export { slack }
 export { slackUser }
 export { threecx }
 export { typeform }
 export { wttjAts }
 export { yousign }
+export { zohoanalytics }
+export { zohocrm }
+export { zohodesk }
 export type * from "./types"
 export * from "./adapters/index"
 
@@ -154,18 +176,22 @@ export const connectors: readonly Connector[] = [
   crisp.connector,
   dataforseo.connector,
   demodesk.connector,
+  discord.connector,
   dropcontact.connector,
   elevenlabs.connector,
+  emailbison.connector,
   fillout.connector,
   fod.connector,
   folk.connector,
   fullenrich.connector,
   gmail.connector,
+  gocardless.connector,
   googleCalendar.connector,
   googleDocs.connector,
   googleDrive.connector,
   googleSearchConsole.connector,
   googleSheets.connector,
+  googleSlides.connector,
   granola.connector,
   heyreach.connector,
   higgsfield.connector,
@@ -179,6 +205,7 @@ export const connectors: readonly Connector[] = [
   linkedinUnipile.connector,
   mailpool.connector,
   malibou.connector,
+  mento.connector,
   metaAds.connector,
   metricool.connector,
   microsoft.connector,
@@ -191,8 +218,10 @@ export const connectors: readonly Connector[] = [
   openai.connector,
   origami.connector,
   pappers.connector,
+  pastel.connector,
   pennylane.connector,
   pennylaneFirm.connector,
+  pharow.connector,
   pipecorn.connector,
   qonto.connector,
   salesforce.connector,
@@ -201,10 +230,14 @@ export const connectors: readonly Connector[] = [
   serper.connector,
   sirene.connector,
   sivan.connector,
+  skipcall.connector,
   slack.connector,
   slackUser.connector,
   threecx.connector,
   typeform.connector,
   wttjAts.connector,
   yousign.connector,
+  zohoanalytics.connector,
+  zohocrm.connector,
+  zohodesk.connector,
 ]

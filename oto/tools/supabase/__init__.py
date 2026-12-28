@@ -1,4 +1,4 @@
 """Supabase Management API tools."""
-from .client import list_projects, get_auth_config, query_logs
+from .client import list_projects, get_auth_config, query_logs, run_query
 
-__all__ = ["list_projects", "get_auth_config", "query_logs"]
+__all__ = ["list_projects", "get_auth_config", "query_logs", "run_query"]

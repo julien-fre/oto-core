@@ -78,6 +78,9 @@ CLIENT_FILLS = {
     "search_emails": {"per_page": 25, "page": 1},
     "search_conversations": {"per_page": 25, "page": 1},
     "search_contacts": {"per_page": 25, "page": 1},
+    "create_task": {"status": "scheduled"},
+    "bulk_create_tasks": {"status": "scheduled"},
+    "search_tasks": {"per_page": 25, "page": 1},
 }
 # Ce que fait chaque fonction : une écriture mal classée est un défaut grave.
 CLASSES = {
@@ -85,12 +88,12 @@ CLASSES = {
         "search_organizations", "search_people", "get_job_postings", "list_email_accounts", "list_email_schedules",
         "search_sequences", "get_contact_sequence_activity", "check_email_send_status", "search_emails",
         "get_email_content", "get_email_stats", "search_conversations", "get_conversation",
-        "list_typed_custom_fields", "search_contacts", "get_contact",
+        "list_typed_custom_fields", "search_contacts", "get_contact", "search_tasks",
     },
     "write": {
         "enrich_organization", "bulk_enrich_organizations", "match_person", "bulk_match_people", "create_sequence",
         "deactivate_sequence", "update_sequence_contact_status", "create_email_draft", "create_custom_field",
-        "update_contact",
+        "update_contact", "create_task", "bulk_create_tasks",
     },
     "sensitive": {"update_sequence", "activate_sequence", "archive_sequence", "send_email_now"},
 }
@@ -98,7 +101,7 @@ CLASSES = {
 # dépensent des crédits sur une personne ou une entreprise, sont des actions quelle que soit leur méthode.
 POST_READS = {
     "search_organizations", "search_people", "search_sequences", "get_contact_sequence_activity",
-    "check_email_send_status", "get_email_content", "search_conversations", "search_contacts",
+    "check_email_send_status", "get_email_content", "search_conversations", "search_contacts", "search_tasks",
 }
 SPENDS_CREDITS_ON_ENRICHMENT = {"enrich_organization", "bulk_enrich_organizations", "match_person", "bulk_match_people"}
 CREDITS = {"per": "request", "unit": "credits"}
@@ -106,6 +109,7 @@ COSTS = {
     "search_organizations": CREDITS,
     "enrich_organization": CREDITS,
     "bulk_enrich_organizations": {"per": "item", "items": "domains", "unit": "credits"},
+    "get_job_postings": CREDITS,
     "match_person": CREDITS,
     "bulk_match_people": {"per": "item", "items": "details", "unit": "credits", "settle": {"path": "credits_consumed"}},
     "get_conversation": CREDITS,
@@ -138,9 +142,11 @@ VALUES = {
     "contact_stage_id": "st1", "present_raw_address": "1 rue de l'Exemple, Paris", "direct_phone": "+33100000000",
     "corporate_phone": "+33100000001", "mobile_phone": "+33600000000", "home_phone": "+33100000002",
     "other_phone": "+33100000003", "typed_custom_fields": {"6a0c": "2026-10-21"},
+    "user_id": "6a3e", "task_type": "call", "due_at": "2026-12-08T09:00:00-06:00", "status": "completed",
+    "priority": "high", "note": "Ask how disputes are filed today.", "open_factor_names": ["task_types"],
 }
 # Un argument du même nom qui n'a pas le même type d'une fonction à l'autre.
-VALUES_OF = {"search_emails": {"keywords": "martin"}}
+VALUES_OF = {"search_emails": {"keywords": "martin"}, "search_tasks": {"sort_by_field": "task_due_at"}}
 WRITING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -162,7 +168,8 @@ def _client_endpoints() -> dict[str, tuple[str, str]]:
     for name in _public_methods():
         found = re.findall(r'self\._request\(\s*"([A-Z]+)",\s*f?"([^"]+)"', inspect.getsource(getattr(ApolloClient, name)))
         if len(found) == 1:
-            endpoints[name] = (found[0][0], "/" + found[0][1])
+            path = re.sub(r"{seg\((\w+), '\1'\)}", r"{\1}", found[0][1])
+            endpoints[name] = (found[0][0], "/" + path)
     return endpoints
 
 
@@ -226,9 +233,9 @@ def _client_view(sent: tuple) -> tuple:
     return method, url, query, body
 
 
-def test_the_description_is_version_1_1_2_and_passes_the_fabrique():
+def test_the_description_is_version_1_2_2_and_passes_the_fabrique():
     description = _description()
-    assert description["connector"]["version"] == "1.1.2"
+    assert description["connector"]["version"] == "1.2.3"
     check(description, APOLLO)
 
 

@@ -1,6 +1,7 @@
 // Le contrat des définitions que la fabrique génère depuis `connectors/*/connector.yaml` (écrit à la main, pas généré).
 // Des données structurelles seulement : l'hôte adapte chaque définition à son propre contrat de fonction et exécute la
 // requête avec son client HTTP, son coffre et son journal. Rien ici n'envoie de requête ni ne lit de secret.
+import type { PathSlashes } from "./path-segment"
 
 /** read : lecture ; write : écriture ; sensitive : envoie, supprime ou paie, confirmé avant exécution. */
 export type FunctionClass = "read" | "write" | "sensitive"
@@ -151,7 +152,14 @@ export type OAuthUser = {
    * `baseUrl` comme un réglage (une `instance_url` qui devient l'adresse de l'API).
    */
   readonly fromToken?: readonly string[]
+  readonly prefix?: TokenPrefix
 } & TokenEndpoint & OAuthRefresh & OAuthScopes
+
+/**
+ * Le texte posé avant le jeton d'accès dans `Authorization`, son espace final compris (`Zoho-oauthtoken `) ; absent,
+ * `Bearer `. L'hôte DOIT le poser tel quel : un jeton envoyé en `Bearer` à une API qui nomme un autre schéma est refusé.
+ */
+export type TokenPrefix = string
 
 /**
  * Chaque valeur qui désigne un secret nomme un champ de `credential`, jamais une valeur. Une clé passée en query
@@ -174,6 +182,25 @@ export type Auth =
       readonly clientSecret: string
       readonly scope?: string
       readonly expiresInDefault?: number
+      readonly prefix?: TokenPrefix
+    } & TokenEndpoint)
+  /**
+   * Un jeton de rafraîchissement que tient le compte, émis pour le client OAuth du compte lui-même (un « self client ») :
+   * `clientId`, `clientSecret` et `refreshToken` nomment trois champs de `credential`, `refreshToken` secret. L'hôte
+   * l'échange au point de jeton (`grant_type=refresh_token`, `refresh_token`, l'identifiant et le secret du client selon
+   * `clientAuth`, aucun `scope`) contre un jeton d'accès gardé jusqu'à son échéance, envoyé avec `prefix` (`Bearer ` par
+   * défaut) ; aucun consentement. Un refus `invalid_grant`, `invalid_client` ou `invalid_code`, sous tout statut, un 2xx sans
+   * `access_token` compris, marque le compte `credential_rejected` ; tout autre refus est une erreur du tiers.
+   */
+  | ({
+      readonly kind: "oauth2_refresh_token"
+      readonly tokenRequest: "json" | "form"
+      readonly clientAuth: ClientAuth
+      readonly clientId: string
+      readonly clientSecret: string
+      readonly refreshToken: string
+      readonly expiresInDefault?: number
+      readonly prefix?: TokenPrefix
     } & TokenEndpoint)
   | OAuthUser
   /**
@@ -188,7 +215,7 @@ export type Auth =
    * ou l'équipe n'a choisi aucun (`full` sans lui). Aucun consentement : changer de niveau change seulement les droits de
    * la prochaine assertion (le jeton gardé est indexé par ses droits).
    */
-  | ({ readonly kind: "oauth2_jwt_bearer"; readonly tokenUrl: string; readonly key: string } & ServiceAccountScopes)
+  | ({ readonly kind: "oauth2_jwt_bearer"; readonly tokenUrl: string; readonly key: string; readonly prefix?: TokenPrefix } & ServiceAccountScopes)
   /**
    * Le jeton vient de l'hôte qui exécute, jamais d'un compte (profil hôte seulement, règle 26 ; docs/conception/
    * profil-hote.md) : pour chaque appel, l'hôte obtient de `issuer` un jeton de la personne dont l'audience est `resource`,
@@ -268,6 +295,11 @@ export type RequestSpec = {
   /** Relatif à `baseUrl`, avec des `{param}` qui nomment des arguments, listés dans `pathParams`. */
   readonly path: string
   readonly pathParams: readonly string[]
+  /**
+   * Argument du chemin → ce que deviennent ses barres obliques (règle 33 de la fabrique) ; sans déclaration, une valeur qui
+   * en porte une est refusée. L'hôte écrit chaque argument par `pathSegment` (`./path-segment`), qui prend cette valeur.
+   */
+  readonly pathSlashes?: { readonly [argument: string]: PathSlashes }
   /** Les listes s'y encodent selon `Connector.queryArrays`. */
   readonly query: ArgumentMap
   /**
@@ -416,7 +448,10 @@ export type Pagination = {
  *   au plus), ou sa branche au chemin pointé facultatif `path`, lu comme les autres chemins (un indice de liste en
  *   nombre), écrite en JSON (`JSON.stringify` de ce que lit `JSON.parse`), de type `application/json`, sans `types`, ni
  *   `auth`, nommée par son seul gabarit, qui finit par `.json` ; une branche absente, nulle, ou chaîne, liste ou objet
- *   vides refuse (`file_missing`), jamais un fichier vide.
+ *   vides refuse (`file_missing`), jamais un fichier vide. `text`, lue comme `json`, mais la branche est une chaîne,
+ *   écrite telle quelle en UTF-8 (`TextEncoder`), sous des `types` de texte seulement (`text/*` ou `application/json`),
+ *   nommée comme les autres sources (`name.header` excepté), sans contrôle du type annoncé ; absente, nulle ou vide, elle
+ *   refuse (`file_missing`), toute autre valeur qu'une chaîne aussi (`file_unreadable`).
  * - `auth` (`from: "url"` seulement, toujours dit) : `none`, l'adresse reçoit une requête sans authentification ;
  *   `account`, celle du compte, seulement si l'adresse est à l'origine (schéma, hôte, port) de l'adresse de base
  *   résolue, sinon `file_foreign_origin` sans rien télécharger.
@@ -430,18 +465,18 @@ export type Pagination = {
  *   quel). Le gabarit finit par une extension déclarée, ou par l'argument `{file_name}` après un préfixe constant
  *   (requis, un texte, `maxLength` de 255 au plus), un nom que l'agent recopie d'une autre réponse, placé nulle part dans la requête : un nom dont
  *   l'extension n'est pas déclarée refuse (`file_extension_refused`).
- * - `maxBytes` : la borne, de 1 octet à 52 428 800 (50 Mo), ou à 4 194 304 (4 Mo) avec `from: "json"`, toujours dite. Un `content-length` au-delà refuse avant toute
+ * - `maxBytes` : la borne, de 1 octet à 52 428 800 (50 Mo), ou à 4 194 304 (4 Mo) avec `from: "json"` ou `"text"`, toujours dite. Un `content-length` au-delà refuse avant toute
  *   lecture, sinon la lecture s'arrête au premier octet de trop (`file_too_large`) ; un fichier vide refuse
  *   (`file_missing`). Le délai de la fonction vaut de bout en bout, lecture du corps et téléchargement compris.
  *
  * Les refus communs aux deux côtés : `file_missing`, `file_download_refused`, `file_too_large`, `file_type_refused`,
  * `file_unreadable`, `file_foreign_origin`, `file_extension_refused` (`@otomata_tech/connectors/file-cases`), et ceux
  * de la déclaration (règle 17 de la fabrique) : `file_output_not_alone`, `file_auth_not_url`, `file_json_types`,
- * `file_json_name`, `file_json_max_bytes`, `file_name_prefix_not_constant`, `file_name_optional`, `file_name_not_text`,
- * `file_name_unbounded`, `file_name_too_long`.
+ * `file_json_name`, `file_json_max_bytes`, `file_text_types`, `file_text_max_bytes`, `file_name_prefix_not_constant`,
+ * `file_name_optional`, `file_name_not_text`, `file_name_unbounded`, `file_name_too_long`.
  */
 export type OutputFile = {
-  readonly from: "body" | "url" | "base64" | "base64url" | "json"
+  readonly from: "body" | "url" | "base64" | "base64url" | "json" | "text"
   readonly path?: string
   readonly auth?: "none" | "account"
   readonly types?: { readonly [extension: string]: readonly string[] }
@@ -516,14 +551,31 @@ export type CostWeights = { readonly field: string; readonly values: Readonly<Re
  * somme, sur les éléments de `items`, des poids des valeurs que chacun liste (`weights`), jamais sur une fonction paginée. Après lui, `settle` : la quantité réelle, lue dans sa réponse ; absente ou illisible, on règle le
  * pire cas ; sans `settle`, `request` et `page` règlent les requêtes envoyées, fois `quantity`. Les deux comptent `unit`,
  * telle que l'éditeur la nomme (`credits`), exigée par `item`, `settle` et `quantity` ; absente, des requêtes (`request`)
- * ou des pages (`page`). `quantity`, un entier de deux ou plus, ne vaut qu'avec `request` et `page`. Cas communs :
- * `./cost-cases`.
+ * ou des pages (`page`). `quantity`, un entier de deux ou plus, ne vaut qu'avec `request` et `page`. Ou, sur `request`
+ * seulement, plusieurs unités (`units`), chacune avec son pire cas et sa quantité relue : un hôte qui ne lit pas `units`
+ * doit refuser la fonction, jamais la compter gratuite ni à une seule unité. Cas communs : `./cost-cases`.
  */
 export type Cost =
-  | { readonly per: "request" | "page"; readonly quantity?: undefined; readonly unit?: string; readonly settle?: CostSettle }
-  | { readonly per: "request" | "page"; readonly quantity: number; readonly unit: string; readonly settle?: CostSettle }
-  | { readonly per: "item"; readonly items: string; readonly times?: string; readonly unit: string; readonly settle?: CostSettle; readonly weights?: undefined }
-  | { readonly per: "item"; readonly items: string; readonly weights: CostWeights; readonly unit: string; readonly settle?: CostSettle; readonly times?: undefined }
+  | { readonly per: "request" | "page"; readonly quantity?: undefined; readonly unit?: string; readonly settle?: CostSettle; readonly units?: undefined }
+  | { readonly per: "request" | "page"; readonly quantity: number; readonly unit: string; readonly settle?: CostSettle; readonly units?: undefined }
+  | { readonly per: "item"; readonly items: string; readonly times?: string; readonly unit: string; readonly settle?: CostSettle; readonly weights?: undefined; readonly units?: undefined }
+  | { readonly per: "item"; readonly items: string; readonly weights: CostWeights; readonly unit: string; readonly settle?: CostSettle; readonly times?: undefined; readonly units?: undefined }
+  | { readonly per: "request"; readonly units: readonly CostUnit[]; readonly quantity?: undefined; readonly unit?: undefined; readonly settle?: undefined }
+
+/**
+ * Le pire cas d'une unité : une borne fixe, un entier d'un ou plus (la fenêtre de contexte d'un modèle), ou la valeur
+ * d'un argument entier de l'appel qui la borne (`max_output_tokens`), `default` quand l'argument est absent. L'argument
+ * est un entier de l'entrée, borné d'un ou plus à un maximum (règle 12 de la fabrique).
+ */
+export type CostUnitWorst = number | { readonly argument: string; readonly default: number }
+
+/**
+ * Une unité d'un coût à plusieurs unités (`units`, `per: "request"` seulement, une seule requête : ni pagination ni
+ * travail asynchrone) : `unit`, telle que l'éditeur la nomme (`input_tokens`, `output_tokens`), une fois par fonction ;
+ * `worst`, son pire cas ; `settle`, sa quantité réelle lue dans la réponse (même lecture que `Cost.settle`), le pire cas
+ * sans elle ou quand elle est illisible. Des quantités, jamais un prix : l'hôte tient le prix de chaque unité.
+ */
+export type CostUnit = { readonly unit: string; readonly worst: CostUnitWorst; readonly settle?: CostSettle }
 
 /**
  * Une fonction qui soumet un travail, relevé plus tard par `collect` (nom qualifié, une lecture du connecteur dont le seul
@@ -662,7 +714,11 @@ export type Connector = ConnectorAccess & {
   readonly settings?: readonly Setting[]
   readonly timeoutMs: number
   readonly queryArrays?: "repeat" | "brackets" | "comma"
-  /** En-têtes constants de toute requête du connecteur ; jamais l'en-tête d'authentification. */
+  /**
+   * En-têtes de toute requête du connecteur ; jamais l'en-tête d'authentification. Une valeur peut citer un réglage
+   * `choice` ou `text` du compte en `{nom}` (`ZANALYTICS-ORGID: "{org_id}"`) : l'hôte DOIT la résoudre sur les
+   * réglages du compte, comme un gabarit d'adresse, et ne jamais envoyer le gabarit tel quel.
+   */
   readonly headers?: ConstantHeaders
   /** Débit maximal que le tiers accepte, par credential : `requests` requêtes par fenêtre de `intervalMs`. */
   readonly rateLimit?: { readonly requests: number; readonly intervalMs: number }

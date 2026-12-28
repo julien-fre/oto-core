@@ -1054,3 +1054,109 @@ def test_une_redirection_est_refusee_jamais_suivie(monkeypatch):
     assert e.value.location == "https://ailleurs.test/v1/x"
     assert "SECRET" not in str(e.value)
     assert len(vus) == 1
+
+
+# ---- invitation to follow a company page (raw request through the proxy) ----
+
+def test_invite_to_follow_company_relays_the_batch_through_the_proxy():
+    calls = []
+    c = _client(canned={"elements": []}, recorder=calls)
+    c.invite_to_follow_company("12345", "ACoAAB1x2y3")
+    assert len(calls) == 1
+    method, path, params, body = calls[0]
+    assert (method, path, params) == ("POST", "/acc/linkedin/", None)
+    assert body == {
+        "url": "https://www.linkedin.com/voyager/api/voyagerRelationshipsDashInvitations",
+        "method": "POST",
+        "bypass_url_encoding": True,
+        "headers": {"x-restli-method": "batch_create"},
+        "query_params": {"inviter": "(organizationUrn:urn%3Ali%3Afsd_company%3A12345)"},
+        "body": {"elements": [{"inviteeMember": "urn:li:fsd_profile:ACoAAB1x2y3",
+                               "genericInvitationType": "ORGANIZATION"}]},
+    }
+
+
+@pytest.mark.parametrize("company_id,provider_id", [
+    ("otomata", "ACoAAB1x2y3"),          # a slug, not the numeric id
+    ("123)(x", "ACoAAB1x2y3"),           # would break out of the unescaped urn
+    ("12345", "marie-dupont"),           # a slug, not the provider id
+    ("12345", "ACoAA1,urn:li:x"),        # would smuggle a second urn
+])
+def test_invite_to_follow_company_refuses_locally_what_is_not_an_id(company_id, provider_id):
+    calls = []
+    c = _client(canned={}, recorder=calls)
+    with pytest.raises(UnipileError):
+        c.invite_to_follow_company(company_id, provider_id)
+    assert calls == []
+
+
+def test_linkedin_raw_without_query_params_sends_no_such_field():
+    calls = []
+    c = _client(canned={}, recorder=calls)
+    c.linkedin_raw("https://www.linkedin.com/voyager/api/x")
+    assert "query_params" not in calls[0][3]
+
+
+# ---- fils v2 : clés documentées présentes avec l'enrichissement ----
+# Un fil LinkedIn v2 porte `id`, `last_message_timestamp` et son interlocuteur en
+# `user` (aucun `attendee_provider_id`) ; l'outil annonce `chat_id`, `timestamp` et
+# `attendee_name`/`attendee_headline`/`attendee_profile_url`. Une projection sur ces
+# noms était refusée (« absent from every item »).
+
+def _fil_v2(cid="c1"):
+    user = {"id": "ACoU1", "object": "User", "display_name": "Jane Doe",
+            "profile_url": "https://www.linkedin.com/in/ACoU1",
+            "description": "CEO at Acme",
+            "specifics": {"network_distance": "FIRST_DEGREE"}}
+    last = {"id": "m1", "chat_id": cid, "timestamp": "2026-12-17T17:40:40.172Z",
+            "sender_id": "ACoU1", "text": "Hello"}
+    return {"object": "Chat", "id": cid, "name": "Jane Doe", "is_1to1": True,
+            "last_message_timestamp": "2026-12-17T17:40:40.172Z",
+            "user_id": "ACoU1", "last_message": last, "user": user}
+
+
+def test_fil_v2_porte_les_cles_documentees():
+    c = _seq_client([("GET", "/acc/inboxes/CLASSIC_PRIMARY/chats",
+                      {"items": [_fil_v2()]})])
+    out = c.list_chats(limit=20, with_attendee_names=True)
+    it = out["items"][0]
+    assert it["chat_id"] == "c1"
+    assert it["timestamp"] == "2026-12-17T17:40:40.172Z"
+    assert it["attendee_name"] == "Jane Doe"
+    assert it["attendee_headline"] == "CEO at Acme"
+    assert it["attendee_profile_url"] == "https://www.linkedin.com/in/ACoU1"
+    # additif : les clés amont restent
+    assert it["id"] == "c1" and it["last_message_timestamp"] and it["user"]["id"] == "ACoU1"
+    assert "attendee_names" not in out, "tout est nommé : rien à signaler"
+    assert all("/contacts" not in call["path"] for call in c._calls), "aucun appel carnet"
+
+
+def test_fil_v2_sans_enrichissement_reste_brut():
+    """`with_attendee_names=False` = la forme amont, celle de la description."""
+    c = _seq_client([("GET", "/acc/inboxes/CLASSIC_PRIMARY/chats",
+                      {"items": [_fil_v2()]})])
+    it = c.list_chats(limit=20)["items"][0]
+    assert not {"chat_id", "timestamp", "attendee_name"} & it.keys()
+
+
+def test_fil_resolu_par_carnet_porte_les_trois_cles_meme_sans_occupation():
+    chats = {"items": [{"id": "c3", "name": None, "attendee_provider_id": "ACo333"}]}
+    c = _seq_client([
+        ("GET", "/acc/inboxes/CLASSIC_PRIMARY/chats", chats),
+        ("GET", "/acc/contacts", {"items": [
+            {"provider_id": "ACo333", "name": "John Smith", "specifics": {}}],
+            "cursor": None}),
+    ])
+    it = c.list_chats(limit=20, with_attendee_names=True)["items"][0]
+    assert it["attendee_name"] == "John Smith"
+    assert "attendee_headline" in it and "attendee_profile_url" in it
+    assert it["chat_id"] == "c3"
+
+
+def test_cles_existantes_jamais_ecrasees():
+    fil = _fil_v2()
+    fil.update(chat_id="amont", timestamp="T0", attendee_name="Déjà nommé")
+    c = _seq_client([("GET", "/acc/inboxes/CLASSIC_PRIMARY/chats", {"items": [fil]})])
+    it = c.list_chats(limit=20, with_attendee_names=True)["items"][0]
+    assert (it["chat_id"], it["timestamp"], it["attendee_name"]) == (
+        "amont", "T0", "Déjà nommé")

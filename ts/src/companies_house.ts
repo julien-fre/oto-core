@@ -150,7 +150,7 @@ export const listOfficers = defineFunction({
   connector: "companies_house",
   class: "read",
   act: false,
-  description: "List the officers of one UK company (directors, secretaries, LLP members), current and resigned: {total_results, active_count, resigned_count, items: [{name (SURNAME, Forenames), officer_role, appointed_on, resigned_on, occupation, nationality, country_of_residence, date_of_birth {month, year}, address (service address), links {officer {appointments}}}]}. An officer without resigned_on is current. The officer id is the segment of links.officer.appointments between /officers/ and /appointments: it is what get_officer_appointments takes. Pages by start_index. Free. In French: dirigeants d'une société britannique, directors UK.",
+  description: "List the officers of one UK company (directors, secretaries, LLP members), current and resigned: {total_results, active_count, resigned_count, items: [{name (SURNAME, Forenames), officer_role, appointed_on, resigned_on, occupation, nationality, country_of_residence, date_of_birth {month, year}, address (service address), links {officer {appointments}}}]}. An officer without resigned_on is current; officer_role tells directors from secretaries. The officer id is the segment of links.officer.appointments between /officers/ and /appointments: it is what get_officer_appointments takes. Pages by start_index. Free. In French: dirigeants d'une société britannique, directors UK.",
   schema: {
     "type": "object",
     "additionalProperties": false,
@@ -161,7 +161,6 @@ export const listOfficers = defineFunction({
         "pattern": "^[A-Z0-9]{8}$",
         "description": "Company number, 8 characters: digits with their leading zeros (00445790) or a prefix and 6 digits (SC123456)."
       },
-      "register_type": {"enum": ["directors", "secretaries", "llp_members"], "description": "One kind of officer only."},
       "order_by": {
         "enum": ["appointed_on", "resigned_on", "surname"],
         "description": "Sort order; appointment date upstream by default."
@@ -176,14 +175,14 @@ export const listOfficers = defineFunction({
     }
   },
   examples: [
-    { title: "Directors of Tesco PLC", input: {"company_number": "00445790", "register_type": "directors"} },
+    { title: "Officers of Tesco PLC", input: {"company_number": "00445790"} },
   ],
   refusals: [],
   request: {
     method: "GET",
     path: "/company/{company_number}/officers",
     pathParams: ["company_number"],
-    query: {"register_type": "register_type", "order_by": "order_by", "items_per_page": "items_per_page", "start_index": "start_index"},
+    query: {"order_by": "order_by", "items_per_page": "items_per_page", "start_index": "start_index"},
     body: {},
     headers: {},
   },

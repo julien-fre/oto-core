@@ -13,6 +13,7 @@ from oto.tools.common import UpstreamHTTPError
 from oto.tools.inqom import InqomAuthError, InqomClient
 from oto.tools.inqom import auth as inqom_auth
 from oto.tools.inqom import client as inqom_client
+from pinned_fake import FakePinned
 
 
 class _Resp:
@@ -273,8 +274,8 @@ class _File:
 
 @pytest.fixture
 def storage(monkeypatch):
-    """`requests.get` stub for the storage URL; the host check keeps its
-    scheme/credentials rules but skips DNS (no network in tests)."""
+    """Stub of the pinned session's `get` for the storage URL; the host check
+    keeps its scheme/credentials rules but skips DNS (no network in tests)."""
     calls, replies = [], []
 
     def fake_get(url, **kw):
@@ -285,7 +286,7 @@ def storage(monkeypatch):
         if not url.startswith("https://"):
             raise ValueError(f"https URL required — received {url!r}.")
 
-    monkeypatch.setattr(inqom_client.requests, "get", fake_get)
+    monkeypatch.setattr(inqom_client, "pinned_session", lambda: FakePinned(get=fake_get))
     monkeypatch.setattr(inqom_client, "assert_public_https_url", guard)
     return calls, replies
 
