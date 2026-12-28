@@ -57,6 +57,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional
 
+import requests
+
 from ..common import UpstreamHTTPError
 from ..common.credentials import require
 from ..common.path_segment import PathSegmentRefused, path_segment
@@ -253,6 +255,18 @@ class MailClient(GraphBase):
         """The path of a message to change, in the person's own mailbox."""
         return self._written("/me/messages", message_id, "message_id")
 
+    @staticmethod
+    @contextmanager
+    def _completing(lacks: str) -> Iterator[None]:
+        """An error met while completing the draft Graph just created keeps its class and
+        its code, and says that the draft exists, so that the caller does not create another one."""
+        try:
+            yield
+        except (UpstreamHTTPError, requests.RequestException) as e:
+            e.args = (f"A draft was created, not sent, {lacks}. Do not call again, it would create another draft: "
+                      f"complete this one or delete it in Outlook. {e}",)
+            raise
+
     def _created_draft(self, draft_id: str, lacks: str) -> str:
         """The path of the draft Graph just created, to complete it. A refusal says that
         the draft exists, so that the caller does not create another one."""
@@ -432,8 +446,9 @@ class MailClient(GraphBase):
             "bccRecipients": _recipients(bcc, "bcc"),
         })
         if files:
-            path = self._created_draft(draft["id"], "with its text but without its attachments")
-            self._post_attachments(f"{path}/attachments", files)
+            with self._completing("with its text but without all its attachments"):
+                path = self._created_draft(draft["id"], "with its text but without its attachments")
+                self._post_attachments(f"{path}/attachments", files)
         return draft
 
     def create_reply_draft(self, message_id: str, *, body_html: str,
@@ -449,11 +464,13 @@ class MailClient(GraphBase):
         action = "createReplyAll" if reply_all else "createReply"
         draft = self._json("POST", f"{self._written_message(message_id)}/{action}")
         lacks = "without your text nor its attachments" if files else "without your text"
-        path = self._created_draft(draft["id"], lacks)
-        updated = self._json("PATCH", path, json={
-            "body": {"contentType": "HTML",
-                     "content": _above_quote(body_html or "", draft.get("body") or {})}})
-        self._post_attachments(f"{path}/attachments", files)
+        with self._completing(lacks):
+            path = self._created_draft(draft["id"], lacks)
+            updated = self._json("PATCH", path, json={
+                "body": {"contentType": "HTML",
+                         "content": _above_quote(body_html or "", draft.get("body") or {})}})
+        with self._completing("with your text but without all its attachments"):
+            self._post_attachments(f"{path}/attachments", files)
         return updated
 
     def add_attachments(self, message_id: str,

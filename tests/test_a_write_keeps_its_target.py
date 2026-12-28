@@ -149,7 +149,7 @@ def test_drive_does_not_remove_someone_unnamed(monkeypatch, value):
 
 
 @pytest.mark.parametrize("path", ["/../admin", "/a/../../admin", "/..", "/./a", "/%2e%2e/admin", "/%252e%252e/admin", "/..%2fadmin", "/..\\admin", "/a/..?x=1", "/..;/admin", "/..;x=1/admin",
-                                  "/..%3b/admin", "/..%253B/admin", "/%2e%2e;x/admin", "/.;/a", "/a;x=%2f../b", "/%25252e%25252e/admin", "/..;a=b/x", "/%2525252e%2525252e/x"])
+                                  "/..%3b/admin", "/..%253B/admin", "/%2e%2e;x/admin", "/.;/a", "/a;x=%2f../b", "/%25252e%25252e/admin", "/..;a=b/x", "/..%3Fx/admin", "/..%23x/admin", "/a/..%253Fx", "/..%20/admin", "/%20../admin", "/a/..%2520", "/%2525252e%2525252e/x"])
 @pytest.mark.parametrize("method", ["GET", "POST", "DELETE", None])
 def test_the_generic_client_stays_under_its_base(sent, method, path):
     with pytest.raises(ValueError, match="relative to base_url"):

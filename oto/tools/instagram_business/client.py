@@ -116,7 +116,7 @@ class InstagramBusinessClient:
         """Status of a media container. `status_code` ∈ EXPIRED | ERROR |
         FINISHED | IN_PROGRESS | PUBLISHED. Publish only on FINISHED."""
         return self._request(
-            "GET", str(creation_id),
+            "GET", path_segment(creation_id, "creation_id"),
             params={"fields": "status_code,status"})
 
     # --- publishing (step 2) ------------------------------------------------
@@ -147,7 +147,7 @@ class InstagramBusinessClient:
     def get_media(self, media_id: str, fields: Optional[str] = None) -> Dict[str, Any]:
         """Detail of a published media."""
         return self._request(
-            "GET", str(media_id),
+            "GET", path_segment(media_id, "media_id"),
             params={
                 "fields": fields or
                 "id,caption,media_type,media_url,permalink,timestamp,"
@@ -188,5 +188,5 @@ class InstagramBusinessClient:
         Default metrics: reach, likes, comments, saved, shares."""
         ms = metrics or ["reach", "likes", "comments", "saved", "shares"]
         return self._request(
-            "GET", f"{media_id}/insights",
+            "GET", f"{path_segment(media_id, 'media_id')}/insights",
             params={"metric": ",".join(ms)})
