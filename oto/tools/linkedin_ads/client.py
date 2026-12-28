@@ -47,6 +47,7 @@ from urllib.parse import quote
 import requests
 
 from ..common import raise_for_upstream
+from ..common.path_segment import path_segment as seg
 from ..common.credentials import require
 from ..http.client import refuse_redirect
 
@@ -96,7 +97,7 @@ MAX_SEGMENT_PAGE_SIZE = 100
 #: The only destination a DMP segment is onboarded to today.
 SEGMENT_DESTINATION = "LINKEDIN"
 
-_DIGITS = re.compile(r"^\d{1,20}$")
+_DIGITS = re.compile(r"^[0-9]{1,20}\Z")
 _METRIC = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _URN_KIND = {
@@ -418,11 +419,11 @@ class LinkedInAdsClient:
     def get_segment(self, segment_id: Any) -> dict:
         """One DMP segment: name, type, account, `inputCount` (entities pushed so far)
         and its destinations."""
-        return self._get(f"/dmpSegments/{dmp_segment_id(segment_id)}")
+        return self._get(f"/dmpSegments/{seg(dmp_segment_id(segment_id), 'segment_id')}")
 
     def get_segment_destination(self, segment_id: Any) -> dict:
         """The segment's LinkedIn destination: `status` (BUILDING, UPDATING, READY,
         FAILED, ARCHIVED, EXPIRED), `destinationSegmentId`, and the matched audience
         size once READY."""
-        return self._get(f"/dmpSegments/{dmp_segment_id(segment_id)}"
+        return self._get(f"/dmpSegments/{seg(dmp_segment_id(segment_id), 'segment_id')}"
                          f"/destinations/{SEGMENT_DESTINATION}")

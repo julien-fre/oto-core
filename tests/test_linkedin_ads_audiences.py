@@ -114,7 +114,7 @@ def test_segment_and_destination_reads(li):
         f"{BASE}/dmpSegments/11204", f"{BASE}/dmpSegments/11204/destinations/LINKEDIN"]
 
 
-@pytest.mark.parametrize("valeur", ["", "12a", "../1", None, True, "1/users"])
+@pytest.mark.parametrize("valeur", ["", "12a", "../1", None, True, "1/users", "\u0661\u0662"])
 def test_only_digits_reach_a_segment_path(li, valeur):
     with pytest.raises(ValueError, match="segment_id"):
         li.get_segment(valeur)

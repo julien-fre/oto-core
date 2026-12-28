@@ -37,6 +37,7 @@ import re
 from typing import Any, Callable, Iterable, Optional
 
 from ..common import raise_for_upstream
+from ..common.path_segment import path_segment as seg
 from ..http.client import refuse_redirect
 from .client import (API_BASE, HTTP_TIMEOUT, SERVICE, LinkedInAdsClient,
                      dmp_segment_id, urn)
@@ -204,7 +205,7 @@ class LinkedInAudiencesClient(LinkedInAdsClient):
         """Deletes the segment with its destination and its ad segment. LinkedIn refuses
         (400) while an active campaign uses it."""
         sid = dmp_segment_id(segment_id)
-        self._delete(f"/dmpSegments/{sid}")
+        self._delete(f"/dmpSegments/{seg(sid, 'segment_id')}")
         return {"id": sid, "deleted": True}
 
     # --- members -----------------------------------------------------------------------
@@ -252,12 +253,12 @@ class LinkedInAudiencesClient(LinkedInAdsClient):
         stay sent and their receipt is lost. Replaying the whole list is safe (LinkedIn
         answers 201 to a repeated ADD or REMOVE); a caller that needs the receipt sends
         at most `MAX_BATCH` per call."""
-        return self._stream(f"/dmpSegments/{dmp_segment_id(segment_id)}/users", action,
+        return self._stream(f"/dmpSegments/{seg(dmp_segment_id(segment_id), 'segment_id')}/users", action,
                             members, user_element)
 
     def stream_companies(self, segment_id: Any, action: str,
                          companies: Iterable[Any]) -> dict:
         """ADD or REMOVE companies (`company_element` for their keys), split into calls
         of `MAX_BATCH`. → `{total, succeeded, failed}`."""
-        return self._stream(f"/dmpSegments/{dmp_segment_id(segment_id)}/companies",
+        return self._stream(f"/dmpSegments/{seg(dmp_segment_id(segment_id), 'segment_id')}/companies",
                             action, companies, company_element)
