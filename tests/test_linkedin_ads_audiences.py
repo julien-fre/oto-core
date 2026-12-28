@@ -159,7 +159,7 @@ def test_users_are_sent_hashed_in_a_batch_create(li):
          "title": "x" * 150, "company": "ACME", "country": "fr"},
         {"firstName": "Mike", "lastName": "Smith"},
     ])
-    assert recu == {"total": 2, "succeeded": 2, "failed": []}
+    assert recu == {"total": 2, "succeeded": 2, "unconfirmed": [], "failed": []}
     appel = li.session.appels[-1]
     assert appel["verbe"] == "POST" and appel["url"] == f"{BASE}/dmpSegments/10804/users"
     assert appel["headers"]["X-RestLi-Method"] == "BATCH_CREATE"
@@ -179,11 +179,12 @@ def test_local_refusals_are_indexed_and_not_sent(li):
         {"email": "ok@example.com"},
         {"email": "pas-un-email"},
         {"email": "a@b.co", "country": "France"},
-        {"email": "a@b.co", "phone": "+33"},          # clé inconnue
+        {"email": "a@b.co", "cle@example.com": "x"},  # clé inconnue
     ])
     assert recu["total"] == 5 and recu["succeeded"] == 1
     assert [f["index"] for f in recu["failed"]] == [0, 2, 3, 4]
     assert "pas-un-email" not in json.dumps(recu)
+    assert "cle@example.com" not in json.dumps(recu) and "accepted: email" in recu["failed"][3]["error"]
     assert len(li.session.appels[-1]["json"]["elements"]) == 1
     assert li.session.appels[-1]["json"]["elements"][0]["action"] == "REMOVE"
 
@@ -198,15 +199,44 @@ def test_linkedin_per_element_refusals_map_back_to_the_caller_index(li):
                                             {"email": "a@b.co"}, {"email": "c@d.co"}])
     assert recu["succeeded"] == 1
     assert recu["failed"][0]["index"] == 0
-    assert recu["failed"][1] == {"index": 2, "error": "Validation failed because [...]"}
+    assert recu["failed"][1] == {"index": 2, "error": "refused by LinkedIn (status 400)"}
+    assert "Validation" not in json.dumps(recu)
 
 
 def test_more_than_5000_members_are_split_into_chunks(li):
     membres = [{"email": f"p{i}@example.com"} for i in range(aud.MAX_BATCH + 2)]
+    li.session.reponses += [_Reponse(200, {"elements": [{"status": 201}] * n}) for n in (aud.MAX_BATCH, 2)]
     recu = li.stream_users("10804", "ADD", membres)
     tailles = [len(a["json"]["elements"]) for a in li.session.appels]
     assert tailles == [aud.MAX_BATCH, 2]
-    assert recu == {"total": aud.MAX_BATCH + 2, "succeeded": aud.MAX_BATCH + 2, "failed": []}
+    assert recu == {"total": aud.MAX_BATCH + 2, "succeeded": aud.MAX_BATCH + 2,
+                    "unconfirmed": [], "failed": []}
+
+
+class _Illisible(_Reponse):
+    def json(self):
+        raise ValueError("pas du JSON")
+
+
+@pytest.mark.parametrize("action", ["ADD", "REMOVE"])
+@pytest.mark.parametrize("reponse", [
+    _Reponse(201, {}), _Reponse(200, {"elements": []}), _Reponse(200, []), _Illisible(200),
+    _Reponse(200, {"elements": [{"status": 201}]}),                  # un état pour deux envois
+    _Reponse(200, {"elements": [{}, {"status": "201"}]}),            # aucun état lisible
+])
+def test_a_2xx_without_a_status_per_element_is_not_a_success(li, action, reponse):
+    li.session.reponses.append(reponse)
+    recu = li.stream_users("10804", action, [
+        {"firstName": "Seul"}, {"email": "a@b.co"}, {"email": "c@d.co"}])
+    assert recu["succeeded"] == 0 and recu["unconfirmed"] == [1, 2]
+    assert [f["index"] for f in recu["failed"]] == [0]
+
+
+def test_a_missing_status_leaves_the_others_as_answered(li):
+    li.session.reponses.append(_Reponse(200, {"elements": [{"status": 201}, None, {"status": 400}]}))
+    recu = li.stream_users("10804", "ADD", [{"email": f"p{i}@example.com"} for i in range(3)])
+    assert recu == {"total": 3, "succeeded": 1, "unconfirmed": [1],
+                    "failed": [{"index": 2, "error": "refused by LinkedIn (status 400)"}]}
 
 
 def test_nothing_is_sent_when_every_member_is_refused(li):
@@ -257,6 +287,13 @@ def test_create_segment_reads_the_new_id_from_the_header(li):
                              "account": f"urn:li:sponsoredAccount:{COMPTE}",
                              "type": "USER", "sourcePlatform": "PARTNER_API",
                              "destinations": [{"destination": "LINKEDIN"}]}
+
+
+def test_a_creation_without_an_id_says_the_segment_may_exist(li):
+    li.session.reponses.append(_Reponse(201, {}))
+    with pytest.raises(aud.SegmentNotConfirmed, match="may exist.*list_segments"):
+        li.create_segment(COMPTE, "Prospects Q1", source_platform="PARTNER_API")
+    assert len(li.session.appels) == 1
 
 
 @pytest.mark.parametrize("kwargs", [

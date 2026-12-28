@@ -24,9 +24,11 @@ Qualification (docs/conception/concevoir-un-connecteur.md, step 1):
   300 matched members, and an audience unused for 30 days is archived.
 
 One method = one endpoint. A batch returns a light receipt, never LinkedIn's raw
-answer: `{total, succeeded, failed: [{index, error}]}`, `index` being the position in
-the list passed in (elements refused locally — no identifier, bad country — are in
-`failed` without having been sent).
+answer: `{total, succeeded, unconfirmed: [index], failed: [{index, error}]}`, `index`
+being the position in the list passed in (elements refused locally — no identifier, bad
+country — are in `failed` without having been sent). `succeeded` counts only the elements
+LinkedIn answered 2xx for, one by one; an element it accepted without saying so is in
+`unconfirmed`, and may be sent again.
 
 Requires: requests
 """
@@ -57,13 +59,15 @@ USER_TEXT_LIMITS = {"firstName": 35, "lastName": 35, "title": 100, "company": 50
 USER_FIELDS = ("email", *USER_TEXT_LIMITS, "country")
 COMPANY_FIELDS = ("companyName", "organizationUrn", "companyWebsiteDomain",
                   "companyEmailDomain", "companyPageUrl")
-#: Characters of a per-element refusal kept in a receipt.
-ERROR_MAX = 300
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _ISO2 = re.compile(r"^[A-Za-z]{2}$")
 _ORGANIZATION = re.compile(r"^urn:li:organization:\d{1,20}$")
 _ENUM = re.compile(r"^[A-Z_]{1,40}$")
+
+
+class SegmentNotConfirmed(RuntimeError):
+    """LinkedIn accepted the creation of a segment without giving its id: it may exist."""
 
 
 def hash_email(value: Any) -> str:
@@ -90,9 +94,8 @@ def _choice(name: str, value: Any, allowed: tuple) -> str:
 def _closed_keys(item: Any, allowed: tuple, what: str) -> dict:
     if not isinstance(item, dict):
         raise ValueError(f"a {what} is an object with keys among {', '.join(allowed)}.")
-    stray = sorted(k for k in item if k not in allowed)
-    if stray:
-        raise ValueError(f"unknown {what} keys {stray}; accepted: {', '.join(allowed)}.")
+    if any(k not in allowed for k in item):
+        raise ValueError(f"a {what} has an unknown key; accepted: {', '.join(allowed)}.")
     return {k: v for k, v in item.items() if v not in (None, "")}
 
 
@@ -143,12 +146,10 @@ def company_element(company: Any, action: str) -> dict:
     return element
 
 
-def _element_error(status: Any) -> str:
-    err = status.get("error") if isinstance(status, dict) else None
-    message = err.get("message") if isinstance(err, dict) else None
+def _element_status(status: Any) -> Optional[int]:
+    """The HTTP status LinkedIn gives one element, None when it gives none."""
     code = status.get("status") if isinstance(status, dict) else None
-    text = str(message or f"refused by LinkedIn (status {code})")
-    return " ".join(text.split())[:ERROR_MAX]
+    return code if isinstance(code, int) and not isinstance(code, bool) else None
 
 
 class LinkedInAudiencesClient(LinkedInAdsClient):
@@ -180,7 +181,9 @@ class LinkedInAudiencesClient(LinkedInAdsClient):
                        source_segment_id: Optional[str] = None) -> dict:
         """An empty streaming segment (USER: people, COMPANY: companies) on one account,
         onboarded to LinkedIn. Returns `{id, account, name, type}` — `id` read from the
-        `x-restli-id` header. Wait ~5 s before streaming members into it."""
+        `x-restli-id` header. Wait ~5 s before streaming members into it.
+
+        Raises `SegmentNotConfirmed` when LinkedIn accepts without that header."""
         if not isinstance(name, str) or not name.strip():
             raise ValueError("`name` is required.")
         body: dict = {
@@ -198,7 +201,11 @@ class LinkedInAudiencesClient(LinkedInAdsClient):
         resp = self._post("/dmpSegments", body)
         headers = getattr(resp, "headers", None) or {}
         new_id = headers.get("x-restli-id") or headers.get("X-RestLi-Id") or ""
-        return {"id": str(new_id) or None, "account": body["account"],
+        if not new_id:
+            raise SegmentNotConfirmed(
+                "LinkedIn accepted the creation but gave no id: the audience may exist. "
+                "Look for its name with list_segments on this account before creating it again.")
+        return {"id": str(new_id), "account": body["account"],
                 "name": body["name"], "type": body["type"]}
 
     def delete_segment(self, segment_id: Any) -> dict:
@@ -215,6 +222,7 @@ class LinkedInAudiencesClient(LinkedInAdsClient):
         action = _choice("action", action, ACTIONS)
         items = list(items or ())
         failed: list[dict] = []
+        unconfirmed: list[int] = []
         ready: list[tuple[int, dict]] = []
         for index, item in enumerate(items):
             try:
@@ -230,23 +238,23 @@ class LinkedInAudiencesClient(LinkedInAdsClient):
             except ValueError:
                 payload = {}
             statuses = payload.get("elements") if isinstance(payload, dict) else None
-            if not isinstance(statuses, list) or not statuses:
-                succeeded += len(chunk)  # a 2xx without per-element detail
-                continue
-            for pos, (index, _) in enumerate(chunk):
-                status = statuses[pos] if pos < len(statuses) else None
-                code = status.get("status") if isinstance(status, dict) else None
-                if isinstance(code, int) and 200 <= code < 300:
+            if not isinstance(statuses, list) or len(statuses) != len(chunk):
+                statuses = [None] * len(chunk)  # no answer can be matched to its element
+            for (index, _), status in zip(chunk, statuses):
+                code = _element_status(status)
+                if code is None:
+                    unconfirmed.append(index)
+                elif 200 <= code < 300:
                     succeeded += 1
                 else:
-                    failed.append({"index": index, "error": _element_error(status)
-                                   if status is not None else "no status returned"})
+                    failed.append({"index": index, "error": f"refused by LinkedIn (status {code})"})
         failed.sort(key=lambda f: f["index"])
-        return {"total": len(items), "succeeded": succeeded, "failed": failed}
+        return {"total": len(items), "succeeded": succeeded, "unconfirmed": unconfirmed,
+                "failed": failed}
 
     def stream_users(self, segment_id: Any, action: str, members: Iterable[Any]) -> dict:
         """ADD or REMOVE people (`user_element` for a member's keys), split into calls
-        of `MAX_BATCH`. Emails leave hashed. → `{total, succeeded, failed}`.
+        of `MAX_BATCH`. Emails leave hashed. → `{total, succeeded, unconfirmed, failed}`.
 
         A whole-call refusal (401/403/429/5xx, or a 400 on the batch's syntax) raises
         `UpstreamHTTPError`: with more than `MAX_BATCH` entries, the chunks already sent
@@ -259,6 +267,6 @@ class LinkedInAudiencesClient(LinkedInAdsClient):
     def stream_companies(self, segment_id: Any, action: str,
                          companies: Iterable[Any]) -> dict:
         """ADD or REMOVE companies (`company_element` for their keys), split into calls
-        of `MAX_BATCH`. → `{total, succeeded, failed}`."""
+        of `MAX_BATCH`. → `{total, succeeded, unconfirmed, failed}`."""
         return self._stream(f"/dmpSegments/{seg(dmp_segment_id(segment_id), 'segment_id')}/companies",
                             action, companies, company_element)
