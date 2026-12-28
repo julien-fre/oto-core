@@ -317,7 +317,8 @@ class AnthropicAdminClient:
         The API returns a day once it is over (UTC): today is not in it.
 
         A model without a known price keeps its tokens, has a cost of None, is left out of
-        the total cost and is named in 'unpriced_models'.
+        the total cost and is named in 'unpriced_models'; 'cost_is_partial', beside the total,
+        is then true.
 
         Args:
             days: Number of days to look back
@@ -378,7 +379,9 @@ class AnthropicAdminClient:
                 "estimated_cost_usd": None if cost is None else round(cost, 6),
             })
 
+        unpriced = sorted(k for k, m in by_model.items() if m["estimated_cost_usd"] is None)
         totals["estimated_cost_usd"] = round(totals["estimated_cost_usd"], 4)
+        totals["cost_is_partial"] = bool(unpriced)
         for m in by_model.values():
             if m["estimated_cost_usd"] is not None:
                 m["estimated_cost_usd"] = round(m["estimated_cost_usd"], 4)
@@ -387,14 +390,14 @@ class AnthropicAdminClient:
             "period": {"start": starting_at, "end": ending_at, "days": days},
             "totals": totals,
             "by_model": by_model,
-            "unpriced_models": sorted(k for k, m in by_model.items() if m["estimated_cost_usd"] is None),
+            "unpriced_models": unpriced,
             "daily": daily,
         }
 
     def get_today_cost(self) -> Dict[str, Any]:
         """Get today's usage and estimated cost. A model without a known price has a cost of
-        None, is left out of the total cost and is named in 'unpriced_models'. The API returns
-        an hour once it is over: the current one is not in it."""
+        None, is left out of the total cost and is named in 'unpriced_models'; 'cost_is_partial'
+        is then true. The API returns an hour once it is over: the current one is not in it."""
         now = datetime.now(timezone.utc)
         starting_at = now.strftime("%Y-%m-%dT00:00:00Z")
         ending_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -429,13 +432,15 @@ class AnthropicAdminClient:
             if m["cost"] is not None:
                 m["cost"] = round(m["cost"], 4)
 
+        unpriced = sorted(k for k, m in by_model.items() if m["cost"] is None)
         return {
             "date": now.strftime("%Y-%m-%d"),
             "input_tokens": total_input,
             "output_tokens": total_output,
             "estimated_cost_usd": round(total_cost, 4),
+            "cost_is_partial": bool(unpriced),
             "by_model": by_model,
-            "unpriced_models": sorted(k for k, m in by_model.items() if m["cost"] is None),
+            "unpriced_models": unpriced,
         }
 
     @staticmethod

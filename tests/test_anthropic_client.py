@@ -97,6 +97,7 @@ def test_un_releve_garde_l_usage_d_un_modele_sans_tarif_et_le_nomme(monkeypatch)
                                  _resultat("claude-opus-9", entree=1_000_000)])
     jours, jour = c.get_daily_summary(), c.get_today_cost()
     assert jours["unpriced_models"] == jour["unpriced_models"] == ["claude-opus-9"]
+    assert jours["totals"]["cost_is_partial"] is jour["cost_is_partial"] is True
     assert jours["totals"]["input_tokens"] == jour["input_tokens"] == 2_000_000
     assert jours["totals"]["estimated_cost_usd"] == jour["estimated_cost_usd"] == pytest.approx(4.0)
     assert jours["by_model"]["claude-opus-9"]["estimated_cost_usd"] is None
@@ -113,6 +114,7 @@ def test_un_releve_lit_les_jetons_de_chaque_tranche(monkeypatch):
     jours, jour = c.get_daily_summary(), c.get_today_cost()
     assert [p["group_by[]"] for _, p in vus] == [["model", "context_window"]] * 2
     totaux = dict(jours["totals"])
+    assert totaux.pop("cost_is_partial") is jour["cost_is_partial"] is False
     assert totaux.pop("estimated_cost_usd") == jour["estimated_cost_usd"] == pytest.approx(57.2)
     assert totaux == {"input_tokens": 1_000_000, "output_tokens": 2_000_000,
                       "cache_read_tokens": 1_000_000, "cache_create_tokens": 2_000_000,
