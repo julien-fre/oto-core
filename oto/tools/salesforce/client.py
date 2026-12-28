@@ -98,6 +98,10 @@ def _cred_key(login_url: str, client_id: str, refresh_token: str) -> str:
         f"{login_url}|{client_id}|{refresh_token}".encode()).hexdigest()
 
 
+#: The path Salesforce gives to read the next records of a query.
+_NEXT_RECORDS = re.compile(r"/services/data/v\d+\.\d+/(?:tooling/)?query(?:All)?/[A-Za-z0-9-]+")
+
+
 class SalesforceClient:
     API_VERSION = "v60.0"
 
@@ -407,6 +411,8 @@ class SalesforceClient:
         (an absolute path, e.g. "/services/data/v60.0/query/01g...-2000"). Routed
         through `_request` for the same refresh-and-retry-once behavior as any
         other call."""
+        if not isinstance(next_records_url, str) or not _NEXT_RECORDS.fullmatch(next_records_url):
+            raise ValueError("next_records_url must be the `nextRecordsUrl` of a previous query, as Salesforce returned it.")
         return self._request("GET", next_records_url)
 
     def search(self, sosl: str) -> dict:

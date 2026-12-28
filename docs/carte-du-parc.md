@@ -22,12 +22,12 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `allo` | Allo | 1.2.3 | clé | non | 95 | 40 | 41 | 14 | oui | 1 | non | 0 |
 | `alma` | Alma | 1.0.3 | clé | non | 3 | 3 | 0 | 0 | oui | 3 | non | 0 |
 | `amplemarket` | Amplemarket | 1.0.2 | clé | non | 48 | 28 | 15 | 5 | oui | 48 | non | 0 |
-| `amplitude` | Amplitude | 1.2.1 | clé | non | 16 | 16 | 0 | 0 | non | 0 | non | 0 |
+| `amplitude` | Amplitude | 1.2.2 | clé | non | 16 | 16 | 0 | 0 | non | 0 | non | 0 |
 | `apollo` | Apollo.io | 1.2.3 | clé | non | 33 | 17 | 12 | 4 | non | 33 | non | 0 |
 | `attio` | Attio | 1.3.2 | clé | non | 47 | 28 | 11 | 8 | oui | 47 | non | 0 |
 | `brevo` | Brevo | 2.1.1 | clé | non | 63 | 37 | 16 | 10 | oui | 63 | non | 0 |
 | `claap` | Claap | 1.0.3 | clé | non | 6 | 5 | 0 | 1 | non | 6 | non | 0 |
-| `crisp` | Crisp | 1.1.2 | clé | non | 28 | 20 | 5 | 3 | oui | 28 | non | 0 |
+| `crisp` | Crisp | 1.1.3 | clé | non | 28 | 20 | 5 | 3 | oui | 28 | non | 0 |
 | `dataforseo` | DataForSEO | 1.0.6 | clé | oui | 62 | 59 | 3 | 0 | oui, avec solde | 50 | non | 0 |
 | `demodesk` | Demodesk | 1.0.2 | clé | non | 9 | 9 | 0 | 0 | oui | 0 | non | 0 |
 | `discord` | Discord | 1.0.1 | clé | non | 4 | 3 | 0 | 1 | oui | 4 | non | 0 |
@@ -39,7 +39,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `folk` | folk | 1.0.3 | clé | non | 62 | 23 | 21 | 18 | oui | 62 | non | 0 |
 | `fullenrich` | FullEnrich | 2.0.1 | clé | non | 2 | 1 | 1 | 0 | non | 1 | non | 0 |
 | `gmail` | Gmail | 2.1.4 | connexion d'une personne (OAuth) | non | 15 | 8 | 4 | 3 | non | 15 | oui | 0 |
-| `gocardless` | GoCardless | 1.0.0 | clé | non | 9 | 9 | 0 | 0 | oui | 0 | non | 0 |
+| `gocardless` | GoCardless | 1.0.1 | clé | non | 9 | 9 | 0 | 0 | oui | 0 | non | 0 |
 | `google_calendar` | Google Calendar | 1.0.4 | connexion d'une personne (OAuth) | non | 7 | 4 | 0 | 3 | non | 7 | oui | 0 |
 | `google_docs` | Google Docs | 1.0.2 | connexion d'une personne (OAuth) | non | 5 | 1 | 3 | 1 | non | 5 | oui | 0 |
 | `google_drive` | Google Drive | 1.4.4 | connexion d'une personne (OAuth) | non | 18 | 8 | 5 | 5 | non | 18 | oui | 0 |
@@ -47,7 +47,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `google_sheets` | Google Sheets | 1.0.5 | connexion d'une personne (OAuth) | non | 5 | 2 | 2 | 1 | non | 5 | oui | 0 |
 | `google_slides` | Google Slides | 1.0.2 | connexion d'une personne (OAuth) | non | 7 | 1 | 4 | 2 | non | 7 | oui | 0 |
 | `granola` | Granola | 1.0.2 | clé | non | 8 | 5 | 2 | 1 | oui | 8 | non | 0 |
-| `heyreach` | HeyReach | 1.0.3 | clé | non | 32 | 20 | 4 | 8 | oui | 0 | non | 0 |
+| `heyreach` | HeyReach | 1.0.4 | clé | non | 32 | 20 | 4 | 8 | oui | 0 | non | 0 |
 | `higgsfield` | Higgsfield | 1.1.5 | clé | non | 5 | 2 | 2 | 1 | oui | 5 | non | 0 |
 | `hubspot` | HubSpot | 1.0.4 | clé | non | 25 | 13 | 7 | 5 | non | 25 | non | 0 |
 | `hunter` | Hunter.io | 2.0.0 | clé | non | 4 | 1 | 3 | 0 | oui, avec solde | 3 | non | 0 |
@@ -78,7 +78,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `pharow` | Pharow | 1.0.0 | clé | non | 8 | 3 | 5 | 0 | oui, avec solde | 7 | non | 0 |
 | `pipecorn` | Pipecorn | 1.3.1 | clé | non | 26 | 11 | 12 | 3 | oui, avec solde | 5 | non | 0 |
 | `qonto` | Qonto | 1.0.1 | clé | non | 20 | 20 | 0 | 0 | oui | 20 | non | 0 |
-| `salesforce` | Salesforce | 1.0.3 | connexion d'une personne (OAuth) | non | 6 | 5 | 0 | 1 | non | 6 | non | 0 |
+| `salesforce` | Salesforce | 1.0.4 | connexion d'une personne (OAuth) | non | 6 | 5 | 0 | 1 | non | 6 | non | 0 |
 | `sellsy` | Sellsy | 1.0.3 | application du client (OAuth entre machines) | non | 2 | 2 | 0 | 0 | non | 2 | non | 0 |
 | `seranking` | SE Ranking | 1.1.1 | clé | non | 24 | 11 | 13 | 0 | oui, avec solde | 11 | non | 0 |
 | `serper` | Serper | 1.1.1 | clé | oui | 12 | 12 | 0 | 0 | non | 12 | non | 0 |
@@ -91,7 +91,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `typeform` | Typeform | 1.2.2 | clé | non | 12 | 6 | 1 | 5 | non | 12 | non | 0 |
 | `wttj_ats` | Welcome to the Jungle ATS | 1.0.2 | clé | non | 10 | 7 | 3 | 0 | non | 0 | non | 0 |
 | `yousign` | Yousign | 1.1.3 | clé | non | 13 | 5 | 7 | 1 | oui | 0 | non | 0 |
-| `zohoanalytics` | Zoho Analytics | 1.0.1 | application du client (OAuth entre machines) | non | 4 | 4 | 0 | 0 | oui | 0 | non | 0 |
+| `zohoanalytics` | Zoho Analytics | 1.0.2 | application du client (OAuth entre machines) | non | 4 | 4 | 0 | 0 | oui | 0 | non | 0 |
 | `zohocrm` | Zoho CRM | 1.0.1 | application du client (OAuth entre machines) | non | 10 | 7 | 3 | 0 | oui | 0 | non | 0 |
 | `zohodesk` | Zoho Desk | 1.0.1 | application du client (OAuth entre machines) | non | 21 | 17 | 4 | 0 | oui | 0 | non | 0 |
 | **total : 77** |  |  |  |  | 1787 | 1137 | 403 | 247 |  | 1155 |  | 0 |

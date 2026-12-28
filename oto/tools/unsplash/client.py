@@ -9,6 +9,8 @@ from typing import Optional, Dict, Any, List, Union
 
 import requests
 
+from ..common.path_segment import path_segment as seg
+
 
 _HTTP_TIMEOUT = (10, 60)  # (connect, read) — never wait indefinitely
 
@@ -151,7 +153,7 @@ class UnsplashClient:
         Returns:
             Photo details
         """
-        return self._request(f"/photos/{photo_id}", {})
+        return self._request(f"/photos/{seg(photo_id, 'photo_id')}", {})
 
     def get_random_photo(
         self,

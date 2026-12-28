@@ -27,6 +27,7 @@ from typing import Any, Dict, List
 from urllib.parse import unquote
 
 from ..common.credentials import require
+from ..common.path_segment import DOT_SEGMENT
 from ._transport import GraphBase, segment
 
 #: Graph's `$top` ceiling on channel messages, replies, chats and chat messages.
@@ -142,7 +143,8 @@ class TeamsClient(GraphBase):
         if ref.startswith(_GRAPH_PREFIX):
             ref = ref[len(_GRAPH_PREFIX):]
         if not _HOSTED.fullmatch(ref) or any(
-                part in (".", "..") for part in unquote(ref).split("/")):
+                DOT_SEGMENT.match(part) for read in (unquote(ref), unquote(unquote(ref)))
+                for part in read.split("/")):
             raise ValueError("ref is the reference of a pasted image, as read from a "
                              "message (…/messages/{id}/hostedContents/{id}/$value)")
         return self._request("GET", ref).content
