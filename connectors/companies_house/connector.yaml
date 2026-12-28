@@ -14,7 +14,7 @@
 # - Commitment: none, every function is a read.
 # - What the agent must not see: nothing secret comes back. Officers and persons with significant control carry the
 #   month and year of birth only, never the day, and a service address, never the home address.
-# - Limits: 600 requests per 5 minutes per key; a 429 beyond.
+# - Limits: 600 requests per 5 minutes per application, all its keys together; a 429 beyond.
 # - Address: one, the same for every account.
 # - Owner of the access: a public administration's service open to anyone with an account; not a client's back
 #   office.
@@ -56,7 +56,7 @@ connector:
   modes: [platform, byo_user, byo_org]
   headers: { Accept: application/json }
   query_arrays: comma
-  # The register allows 600 requests per 5 minutes per key. Paced as 20 per 10 s (the same 600 over 5 minutes): the
+  # The register allows 600 requests per 5 minutes per application. Paced as 20 per 10 s (the same 600 over 5 minutes): the
   # engine makes a request wait for its place, so a short window keeps any wait under 10 s, where a 5-minute window
   # would hold a caller behind someone else's burst for minutes on a shared platform key.
   rate_limit: { requests: 20, seconds: 10 }
@@ -71,7 +71,7 @@ connector:
     - { status: 404, code: not_found, retryable: false,
         message: "Companies House has no record for this: check the number (8 characters, leading zeros kept)." }
     - { status: 429, code: rate_limited, retryable: true,
-        message: "Companies House rate limit reached (600 requests per 5 minutes per key): retry in a few minutes." }
+        message: "Companies House rate limit reached (600 requests per 5 minutes per application): retry in a few minutes." }
     - { status: [500, 502, 503, 504], code: upstream_unavailable, retryable: true,
         message: "Companies House is unavailable or busy: retry later." }
 
@@ -116,11 +116,11 @@ functions:
       criterion is optional, at least one is given. sic_codes are UK SIC 2007
       codes of 5 digits (62012 business software, 69201 accounting); location
       matches the registered office address (a town, a county or a postcode
-      district such as SW1A). size is the page, up to 5000; advance
+      district such as SW1A). size is the page, up to 500; advance
       start_index by size until it reaches hits. A 404 means no company
       matches. Carries no headcount nor turnover: the register does not hold
-      them. Free. In French: liste d'entreprises britanniques par code SIC,
-      ville, statut, date de création.
+      them. Free. In French: liste d'entreprises britanniques,
+      entreprises britanniques par code sic, sociétés créées au royaume-uni.
     input:
       type: object
       additionalProperties: false
@@ -149,7 +149,7 @@ functions:
         incorporated_to: *date
         dissolved_from: *date
         dissolved_to: *date
-        size: { type: integer, minimum: 1, maximum: 5000, description: "Results returned, from 1 to 5000; 20 upstream by default." }
+        size: { type: integer, minimum: 1, maximum: 500, description: "Results returned, from 1 to 500; 20 upstream by default." }
         start_index: *start_index
     examples:
       - title: Active software companies in Manchester
@@ -317,7 +317,7 @@ functions:
       means none on record (an exempt or a listed company, or none notified),
       and an unknown company number answers the same: read get_company first
       when the number is not sure. Pages by start_index. Free. In French: bénéficiaires
-      effectifs d'une société britannique, actionnaires de contrôle.
+      effectifs d'une société britannique, actionnaires de contrôle au royaume-uni.
     input:
       type: object
       additionalProperties: false
@@ -342,7 +342,7 @@ functions:
       no-individual-or-entity-with-signficant-control,
       psc-exists-but-not-identified), notified_on, ceased_on}]}. Explains an
       empty PSC list. A 404 means none filed. Free. In French: déclarations
-      sur les bénéficiaires effectifs.
+      sur les bénéficiaires effectifs d'une société britannique.
     input:
       type: object
       additionalProperties: false
@@ -373,7 +373,7 @@ functions:
       Filter by category. Signals: new directors (officers), new charges
       (mortgage), share capital (capital), late accounts. Pages by
       start_index. Free. In French: historique des dépôts d'une société
-      britannique, actes déposés.
+      britannique, actes déposés au royaume-uni.
     input:
       type: object
       additionalProperties: false
@@ -402,7 +402,8 @@ functions:
       list_filing_history): {transaction_id, date, category, type,
       description, description_values, pages, links {document_metadata}}.
       links.document_metadata points at the document API (the PDF), which
-      this connector does not read. Free. In French: un acte déposé.
+      this connector does not read. Free. In French: un acte
+      déposé par une société britannique.
     input:
       type: object
       additionalProperties: false
@@ -426,7 +427,7 @@ functions:
       particulars}]}. persons_entitled names the lender. An empty list means
       no charge registered, and an unknown company number answers the same:
       read get_company (has_charges) first when the number is not sure. Free. In French: sûretés et
-      nantissements d'une société britannique, prêteurs.
+      nantissements d'une société britannique, prêteurs d'une société britannique.
     input:
       type: object
       additionalProperties: false
@@ -452,7 +453,7 @@ functions:
       [{name, role, appointed_on, ceased_to_act_on, address}]}]}. A 404
       means no insolvency case: get_company's has_insolvency_history says
       it beforehand. Free. In French: procédure collective d'une société
-      britannique, liquidation.
+      britannique, liquidation au royaume-uni.
     input:
       type: object
       additionalProperties: false

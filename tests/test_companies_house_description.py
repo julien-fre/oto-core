@@ -52,11 +52,11 @@ def test_every_function_is_a_read_of_the_one_address():
     ("advanced_search_companies",
      {"sic_codes": ["62012", "62020"], "company_status": ["active"], "company_type": ["ltd", "plc"],
       "location": "Manchester", "incorporated_from": "2024-01-01", "incorporated_to": "2024-12-31",
-      "size": 5000, "start_index": 5000},
+      "size": 500, "start_index": 500},
      "/advanced-search/companies",
      [["company_status", "active"], ["company_type", "ltd,plc"], ["sic_codes", "62012,62020"],
       ["location", "Manchester"], ["incorporated_from", "2024-01-01"], ["incorporated_to", "2024-12-31"],
-      ["size", "5000"], ["start_index", "5000"]]),
+      ["size", "500"], ["start_index", "500"]]),
     ("get_company", {"company_number": "SC123456"}, "/company/SC123456", []),
     ("list_officers", {"company_number": "00445790", "order_by": "surname",
                        "items_per_page": 100, "start_index": 35},
@@ -121,10 +121,10 @@ def test_a_company_number_not_of_eight_characters_is_refused_before_anything_is_
 def test_the_advanced_search_needs_one_criterion_and_caps_its_page():
     validator = Draft202012Validator(FUNCTIONS["advanced_search_companies"]["input"])
     assert list(validator.iter_errors({}))
-    assert list(validator.iter_errors({"location": "Leeds", "size": 5001}))
+    assert list(validator.iter_errors({"location": "Leeds", "size": 501}))
     assert list(validator.iter_errors({"sic_codes": ["6201a"]}))
     assert list(validator.iter_errors({"incorporated_from": "01/01/2024"}))
-    assert not list(validator.iter_errors({"sic_codes": ["62012"], "size": 5000}))
+    assert not list(validator.iter_errors({"sic_codes": ["62012"], "size": 500}))
 
 
 def test_a_refused_key_marks_the_account():

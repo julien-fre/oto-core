@@ -42,7 +42,7 @@ DESCRIPTION = {'connector': {'name': 'companies_house',
                            'code': 'rate_limited',
                            'retryable': True,
                            'message': 'Companies House rate limit reached (600 requests per 5 minutes per '
-                                      'key): retry in a few minutes.'},
+                                      'application): retry in a few minutes.'},
                           {'status': [500, 502, 503, 504],
                            'code': 'upstream_unavailable',
                            'retryable': True,
@@ -95,11 +95,11 @@ DESCRIPTION = {'connector': {'name': 'companies_house',
                                'country}}]}. Every criterion is optional, at least one is given. sic_codes '
                                'are UK SIC 2007 codes of 5 digits (62012 business software, 69201 '
                                'accounting); location matches the registered office address (a town, a '
-                               'county or a postcode district such as SW1A). size is the page, up to 5000; '
+                               'county or a postcode district such as SW1A). size is the page, up to 500; '
                                'advance start_index by size until it reaches hits. A 404 means no company '
                                'matches. Carries no headcount nor turnover: the register does not hold them. '
-                               "Free. In French: liste d'entreprises britanniques par code SIC, ville, "
-                               'statut, date de création.',
+                               "Free. In French: liste d'entreprises britanniques, entreprises britanniques "
+                               'par code sic, sociétés créées au royaume-uni.',
                 'input': {'type': 'object',
                           'additionalProperties': False,
                           'minProperties': 1,
@@ -161,8 +161,8 @@ DESCRIPTION = {'connector': {'name': 'companies_house',
                                                           'description': 'YYYY-MM-DD.'},
                                          'size': {'type': 'integer',
                                                   'minimum': 1,
-                                                  'maximum': 5000,
-                                                  'description': 'Results returned, from 1 to 5000; 20 '
+                                                  'maximum': 500,
+                                                  'description': 'Results returned, from 1 to 500; 20 '
                                                                  'upstream by default.'},
                                          'start_index': {'type': 'integer',
                                                          'minimum': 0,
@@ -337,7 +337,8 @@ DESCRIPTION = {'connector': {'name': 'companies_house',
                                'empty list means none on record (an exempt or a listed company, or none '
                                'notified), and an unknown company number answers the same: read get_company '
                                'first when the number is not sure. Pages by start_index. Free. In French: '
-                               "bénéficiaires effectifs d'une société britannique, actionnaires de contrôle.",
+                               "bénéficiaires effectifs d'une société britannique, actionnaires de contrôle "
+                               'au royaume-uni.',
                 'input': {'type': 'object',
                           'additionalProperties': False,
                           'required': ['company_number'],
@@ -368,7 +369,7 @@ DESCRIPTION = {'connector': {'name': 'companies_house',
                                'no-individual-or-entity-with-signficant-control, '
                                'psc-exists-but-not-identified), notified_on, ceased_on}]}. Explains an empty '
                                'PSC list. A 404 means none filed. Free. In French: déclarations sur les '
-                               'bénéficiaires effectifs.',
+                               "bénéficiaires effectifs d'une société britannique.",
                 'input': {'type': 'object',
                           'additionalProperties': False,
                           'required': ['company_number'],
@@ -406,7 +407,7 @@ DESCRIPTION = {'connector': {'name': 'companies_house',
                                '{document_metadata}}]}. Filter by category. Signals: new directors '
                                '(officers), new charges (mortgage), share capital (capital), late accounts. '
                                "Pages by start_index. Free. In French: historique des dépôts d'une société "
-                               'britannique, actes déposés.',
+                               'britannique, actes déposés au royaume-uni.',
                 'input': {'type': 'object',
                           'additionalProperties': False,
                           'required': ['company_number'],
@@ -451,7 +452,8 @@ DESCRIPTION = {'connector': {'name': 'companies_house',
                                'list_filing_history): {transaction_id, date, category, type, description, '
                                'description_values, pages, links {document_metadata}}. '
                                'links.document_metadata points at the document API (the PDF), which this '
-                               'connector does not read. Free. In French: un acte déposé.',
+                               'connector does not read. Free. In French: un acte déposé par une société '
+                               'britannique.',
                 'input': {'type': 'object',
                           'additionalProperties': False,
                           'required': ['company_number', 'transaction_id'],
@@ -480,7 +482,7 @@ DESCRIPTION = {'connector': {'name': 'companies_house',
                                'persons_entitled names the lender. An empty list means no charge registered, '
                                'and an unknown company number answers the same: read get_company '
                                '(has_charges) first when the number is not sure. Free. In French: sûretés et '
-                               "nantissements d'une société britannique, prêteurs.",
+                               "nantissements d'une société britannique, prêteurs d'une société britannique.",
                 'input': {'type': 'object',
                           'additionalProperties': False,
                           'required': ['company_number'],
@@ -510,7 +512,7 @@ DESCRIPTION = {'connector': {'name': 'companies_house',
                                'number, dates [{type, date}], practitioners [{name, role, appointed_on, '
                                'ceased_to_act_on, address}]}]}. A 404 means no insolvency case: '
                                "get_company's has_insolvency_history says it beforehand. Free. In French: "
-                               "procédure collective d'une société britannique, liquidation.",
+                               "procédure collective d'une société britannique, liquidation au royaume-uni.",
                 'input': {'type': 'object',
                           'additionalProperties': False,
                           'required': ['company_number'],

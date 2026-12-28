@@ -46,7 +46,7 @@ export const advancedSearchCompanies = defineFunction({
   connector: "companies_house",
   class: "read",
   act: false,
-  description: "Build a list of UK companies by criteria in the Companies House register: {hits, items: [{company_name, company_number, company_status, company_type, company_subtype, sic_codes, date_of_creation, date_of_cessation, registered_office_address {address_line_1, locality, region, postal_code, country}}]}. Every criterion is optional, at least one is given. sic_codes are UK SIC 2007 codes of 5 digits (62012 business software, 69201 accounting); location matches the registered office address (a town, a county or a postcode district such as SW1A). size is the page, up to 5000; advance start_index by size until it reaches hits. A 404 means no company matches. Carries no headcount nor turnover: the register does not hold them. Free. In French: liste d'entreprises britanniques par code SIC, ville, statut, date de création.",
+  description: "Build a list of UK companies by criteria in the Companies House register: {hits, items: [{company_name, company_number, company_status, company_type, company_subtype, sic_codes, date_of_creation, date_of_cessation, registered_office_address {address_line_1, locality, region, postal_code, country}}]}. Every criterion is optional, at least one is given. sic_codes are UK SIC 2007 codes of 5 digits (62012 business software, 69201 accounting); location matches the registered office address (a town, a county or a postcode district such as SW1A). size is the page, up to 500; advance start_index by size until it reaches hits. A 404 means no company matches. Carries no headcount nor turnover: the register does not hold them. Free. In French: liste d'entreprises britanniques, entreprises britanniques par code sic, sociétés créées au royaume-uni.",
   schema: {
     "type": "object",
     "additionalProperties": false,
@@ -89,8 +89,8 @@ export const advancedSearchCompanies = defineFunction({
       "size": {
         "type": "integer",
         "minimum": 1,
-        "maximum": 5000,
-        "description": "Results returned, from 1 to 5000; 20 upstream by default."
+        "maximum": 500,
+        "description": "Results returned, from 1 to 500; 20 upstream by default."
       },
       "start_index": {"type": "integer", "minimum": 0, "description": "Index of the first result returned, 0 first."}
     }
@@ -269,7 +269,7 @@ export const listPersonsWithSignificantControl = defineFunction({
   connector: "companies_house",
   class: "read",
   act: false,
-  description: "List the persons with significant control of one UK company (the beneficial owners: individuals, corporate entities, legal persons): {total_results, active_count, ceased_count, items: [{kind, name, name_elements, natures_of_control (e.g. ownership-of-shares-75-to-100-percent, voting-rights-25-to-50-percent, right-to-appoint-and-remove-directors), notified_on, ceased_on, nationality, country_of_residence, date_of_birth {month, year}, identification (a corporate entity's legal form and registration number), address}]}. Without ceased_on, still in control. An empty list means none on record (an exempt or a listed company, or none notified), and an unknown company number answers the same: read get_company first when the number is not sure. Pages by start_index. Free. In French: bénéficiaires effectifs d'une société britannique, actionnaires de contrôle.",
+  description: "List the persons with significant control of one UK company (the beneficial owners: individuals, corporate entities, legal persons): {total_results, active_count, ceased_count, items: [{kind, name, name_elements, natures_of_control (e.g. ownership-of-shares-75-to-100-percent, voting-rights-25-to-50-percent, right-to-appoint-and-remove-directors), notified_on, ceased_on, nationality, country_of_residence, date_of_birth {month, year}, identification (a corporate entity's legal form and registration number), address}]}. Without ceased_on, still in control. An empty list means none on record (an exempt or a listed company, or none notified), and an unknown company number answers the same: read get_company first when the number is not sure. Pages by start_index. Free. In French: bénéficiaires effectifs d'une société britannique, actionnaires de contrôle au royaume-uni.",
   schema: {
     "type": "object",
     "additionalProperties": false,
@@ -308,7 +308,7 @@ export const listPscStatements = defineFunction({
   connector: "companies_house",
   class: "read",
   act: false,
-  description: "List the statements a UK company filed about its persons with significant control: {total_results, items: [{statement (e.g. no-individual-or-entity-with-signficant-control, psc-exists-but-not-identified), notified_on, ceased_on}]}. Explains an empty PSC list. A 404 means none filed. Free. In French: déclarations sur les bénéficiaires effectifs.",
+  description: "List the statements a UK company filed about its persons with significant control: {total_results, items: [{statement (e.g. no-individual-or-entity-with-signficant-control, psc-exists-but-not-identified), notified_on, ceased_on}]}. Explains an empty PSC list. A 404 means none filed. Free. In French: déclarations sur les bénéficiaires effectifs d'une société britannique.",
   schema: {
     "type": "object",
     "additionalProperties": false,
@@ -349,7 +349,7 @@ export const listFilingHistory = defineFunction({
   connector: "companies_house",
   class: "read",
   act: false,
-  description: "List the filings of one UK company, newest first: {total_count, filing_history_status, items: [{transaction_id, date, category, subcategory, type (form code: AA accounts, CS01 confirmation statement, AP01 director appointed, TM01 director terminated, PSC01, SH01 share allotment, MR01 charge...), description, description_values, action_date, pages, links {document_metadata}}]}. Filter by category. Signals: new directors (officers), new charges (mortgage), share capital (capital), late accounts. Pages by start_index. Free. In French: historique des dépôts d'une société britannique, actes déposés.",
+  description: "List the filings of one UK company, newest first: {total_count, filing_history_status, items: [{transaction_id, date, category, subcategory, type (form code: AA accounts, CS01 confirmation statement, AP01 director appointed, TM01 director terminated, PSC01, SH01 share allotment, MR01 charge...), description, description_values, action_date, pages, links {document_metadata}}]}. Filter by category. Signals: new directors (officers), new charges (mortgage), share capital (capital), late accounts. Pages by start_index. Free. In French: historique des dépôts d'une société britannique, actes déposés au royaume-uni.",
   schema: {
     "type": "object",
     "additionalProperties": false,
@@ -394,7 +394,7 @@ export const getFiling = defineFunction({
   connector: "companies_house",
   class: "read",
   act: false,
-  description: "Get one filing of a UK company by its transaction_id (from list_filing_history): {transaction_id, date, category, type, description, description_values, pages, links {document_metadata}}. links.document_metadata points at the document API (the PDF), which this connector does not read. Free. In French: un acte déposé.",
+  description: "Get one filing of a UK company by its transaction_id (from list_filing_history): {transaction_id, date, category, type, description, description_values, pages, links {document_metadata}}. links.document_metadata points at the document API (the PDF), which this connector does not read. Free. In French: un acte déposé par une société britannique.",
   schema: {
     "type": "object",
     "additionalProperties": false,
@@ -432,7 +432,7 @@ export const listCharges = defineFunction({
   connector: "companies_house",
   class: "read",
   act: false,
-  description: "List the charges (mortgages, debentures, security given to lenders) of one UK company: {total_count, unfiltered_count, satisfied_count, part_satisfied_count, items: [{charge_code, status (outstanding, fully-satisfied, part-satisfied), classification {description}, created_on, delivered_on, satisfied_on, persons_entitled [{name}], particulars}]}. persons_entitled names the lender. An empty list means no charge registered, and an unknown company number answers the same: read get_company (has_charges) first when the number is not sure. Free. In French: sûretés et nantissements d'une société britannique, prêteurs.",
+  description: "List the charges (mortgages, debentures, security given to lenders) of one UK company: {total_count, unfiltered_count, satisfied_count, part_satisfied_count, items: [{charge_code, status (outstanding, fully-satisfied, part-satisfied), classification {description}, created_on, delivered_on, satisfied_on, persons_entitled [{name}], particulars}]}. persons_entitled names the lender. An empty list means no charge registered, and an unknown company number answers the same: read get_company (has_charges) first when the number is not sure. Free. In French: sûretés et nantissements d'une société britannique, prêteurs d'une société britannique.",
   schema: {
     "type": "object",
     "additionalProperties": false,
@@ -471,7 +471,7 @@ export const getInsolvency = defineFunction({
   connector: "companies_house",
   class: "read",
   act: false,
-  description: "Get the insolvency cases of one UK company: {status, cases: [{type (e.g. creditors-voluntary-liquidation, administration, compulsory-liquidation), number, dates [{type, date}], practitioners [{name, role, appointed_on, ceased_to_act_on, address}]}]}. A 404 means no insolvency case: get_company's has_insolvency_history says it beforehand. Free. In French: procédure collective d'une société britannique, liquidation.",
+  description: "Get the insolvency cases of one UK company: {status, cases: [{type (e.g. creditors-voluntary-liquidation, administration, compulsory-liquidation), number, dates [{type, date}], practitioners [{name, role, appointed_on, ceased_to_act_on, address}]}]}. A 404 means no insolvency case: get_company's has_insolvency_history says it beforehand. Free. In French: procédure collective d'une société britannique, liquidation au royaume-uni.",
   schema: {
     "type": "object",
     "additionalProperties": false,
@@ -645,7 +645,7 @@ export const connector = defineConnector({
     { status: 401, code: "key_refused", message: "Companies House refused the API key: unknown, revoked, or not a REST key of a live application.", retryable: false, marksAccount: "credential_rejected" },
     { status: 403, code: "forbidden", message: "Companies House refused this call to this key.", retryable: false },
     { status: 404, code: "not_found", message: "Companies House has no record for this: check the number (8 characters, leading zeros kept).", retryable: false },
-    { status: 429, code: "rate_limited", message: "Companies House rate limit reached (600 requests per 5 minutes per key): retry in a few minutes.", retryable: true },
+    { status: 429, code: "rate_limited", message: "Companies House rate limit reached (600 requests per 5 minutes per application): retry in a few minutes.", retryable: true },
     { status: [500, 502, 503, 504], code: "upstream_unavailable", message: "Companies House is unavailable or busy: retry later.", retryable: true },
   ],
   probe: { function: "companies_house.check_access", nonEmpty: ["items"] },
