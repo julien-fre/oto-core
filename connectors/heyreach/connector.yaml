@@ -96,7 +96,7 @@ connector:
   label: HeyReach
   logo_domain: heyreach.io
   namespace: heyreach
-  version: 1.0.3
+  version: 1.0.4
   api_version: public API (Postman collection, 2026-11)
   base_url: https://api.heyreach.io/api/public
   auth: { kind: api_key, in: header, name: X-API-KEY, key: api_key }

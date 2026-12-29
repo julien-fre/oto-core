@@ -186,7 +186,7 @@ def _excerpt(value: Any) -> str:
 def _non_empty_str(value: Any, name: str) -> str:
     """Returned AS IS: an endpoint or a provider is never rewritten."""
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"`{name}` must be a non-empty string (got {value!r}).")
+        raise ValueError(f"`{name}` must be a non-empty string.")
     return value
 
 

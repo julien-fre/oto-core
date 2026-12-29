@@ -52,6 +52,7 @@ import * as modjo from "./modjo"
 import * as mux from "./mux"
 import * as nextmotion from "./nextmotion"
 import * as notion from "./notion"
+import * as onoff from "./onoff"
 import * as openai from "./openai"
 import * as origami from "./origami"
 import * as pappers from "./pappers"
@@ -132,6 +133,7 @@ export { modjo }
 export { mux }
 export { nextmotion }
 export { notion }
+export { onoff }
 export { openai }
 export { origami }
 export { pappers }
@@ -215,6 +217,7 @@ export const connectors: readonly Connector[] = [
   mux.connector,
   nextmotion.connector,
   notion.connector,
+  onoff.connector,
   openai.connector,
   origami.connector,
   pappers.connector,

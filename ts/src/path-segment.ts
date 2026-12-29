@@ -26,6 +26,9 @@ export class PathSegmentRefused extends Error {
 const BLANK = /^\s*$/
 // `\p{Cs}`: half a surrogate pair, which UTF-8 cannot write. `%c2%80` to `%c2%9f`: the control characters U+0080 to U+009F.
 const FORBIDDEN = /[\u0000-\u001f\u007f-\u009f]|\p{Cs}|%c2%[89][0-9a-f]/iu
+// A segment some server reads as `.` or `..`: it may trim the spaces around it, drop what follows a `;`, or, when it
+// decodes twice, end the path at a `?` or a `#`.
+const DOT_SEGMENT = /^\s*\.\.?\s*([;?#]|$)/
 const ESCAPE = /%([0-7][0-9a-f])/gi
 
 /** The text percent-decoded once, its ASCII escapes only: every character refused is ASCII. */
@@ -48,8 +51,7 @@ function check(text: string, name: string, slashes: PathSlashes | undefined): vo
       const how = slashes === "refused" ? "the service does not say how it reads one here. Give an identifier without a slash, or do it in the service itself." : "give the identifier alone, not a path nor an address."
       throw new PathSegmentRefused(`${name} must not hold a slash: ${how}`)
     }
-    // Some servers drop what follows a `;`, and read `..;x` as `..`.
-    if (read.split(/[/\\]/).some((part) => /^\.\.?(;|$)/.test(part)))
+    if (read.split(/[/\\]/).some((part) => DOT_SEGMENT.test(part)))
       throw new PathSegmentRefused(`${name} must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it.`)
   }
 }

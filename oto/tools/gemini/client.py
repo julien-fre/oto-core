@@ -53,7 +53,7 @@ class GeminiClient:
         self.model = model
 
     def _url(self, model: str, method: str) -> str:
-        return f"{self.BASE_URL}/models/{path_segment(model, 'model')}:{method}"
+        return f"{self.BASE_URL}/models/{path_segment(model.removeprefix('models/'), 'model')}:{method}"
 
     def _headers(self) -> Dict[str, str]:
         return {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}

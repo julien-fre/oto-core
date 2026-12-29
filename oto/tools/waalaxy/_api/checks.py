@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from typing import Any, Dict, Iterable, List, Optional
-from urllib.parse import quote
+
+from ...common.path_segment import path_segment
 
 MAX_PAGE = 100
 MAX_IDS = 1000          # prospectIds of move / do-not-contact / delete / campaigns
@@ -64,7 +65,7 @@ def object_id(value: Any, name: str) -> str:
     text = value.strip() if isinstance(value, str) else ""
     if not _ID.fullmatch(text):
         raise _refused(value, name, "24 hexadecimal characters")
-    return text
+    return path_segment(text, name)
 
 
 def optional_id(value: Any, name: str) -> Optional[str]:
@@ -83,7 +84,7 @@ def short_key(value: Any, name: str) -> str:
     text = value.strip() if isinstance(value, str) else ""
     if not _SHORT_KEY.fullmatch(text):
         raise _refused(value, name, "1 to 100 letters or digits")
-    return quote(text, safe="")
+    return path_segment(text, name)
 
 
 def choice(value: Optional[str], name: str, allowed: Iterable[str]) -> Optional[str]:
