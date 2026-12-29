@@ -40,6 +40,9 @@ _BLANK = re.compile(r"[\s\ufeff]*")
 # Half a surrogate pair cannot be written in UTF-8; `%c2%80` to `%c2%9f` are the control characters U+0080 to U+009F.
 _FORBIDDEN = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]|%c2%[89][0-9a-f]", re.IGNORECASE)
 _SEPARATOR = re.compile(r"[/\\]")
+#: A segment some server reads as `.` or `..`: it may trim the spaces around it, drop what follows a `;`, or, when it
+#: decodes twice, end the path at a `?` or a `#`.
+DOT_SEGMENT = re.compile(r"[\s\ufeff]*\.\.?[\s\ufeff]*(?:[;?#]|\Z)")
 _ESCAPE = re.compile(r"%([0-7][0-9a-f])", re.IGNORECASE)
 
 
@@ -67,8 +70,7 @@ def _check(text: str, name: str, slashes: Optional[str]) -> None:
         if "/" in read and slashes != ENCODED:
             how = "the service does not say how it reads one here. Give an identifier without a slash, or do it in the service itself." if slashes == REFUSED else "give the identifier alone, not a path nor an address."
             raise PathSegmentRefused(f"{name} must not hold a slash: {how}")
-        # Some servers drop what follows a `;`, and read `..;x` as `..`.
-        if any(part.split(";", 1)[0] in (".", "..") for part in _SEPARATOR.split(read)):
+        if any(DOT_SEGMENT.match(part) for part in _SEPARATOR.split(read)):
             raise PathSegmentRefused(f"{name} must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it.")
 
 

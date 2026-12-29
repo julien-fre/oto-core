@@ -34,6 +34,10 @@ LEFT_OUT = {
     "remove_list_memberships": "the body is a bare array of ids",
     "create_property": "the body is the definition argument itself",
     "update_property": "the body is the definition argument itself",
+    "list_sequences": "the path depends on user_id (per-user or serviceaccounts family)",
+    "get_sequence": "the path depends on user_id (per-user or serviceaccounts family)",
+    "enroll_in_sequence": "the path depends on user_id (per-user or serviceaccounts family)",
+    "get_contact_enrollment": "the Sequences API wants a user-level token, which the description's credential is not",
 }
 # Les arguments d'une méthode que sa fonction ne prend pas, et pourquoi.
 ARGUMENTS_LEFT_OUT = {
@@ -153,9 +157,9 @@ def _client_view(sent: tuple[str, str, dict, dict]) -> tuple[str, str, dict, dic
     return method, url, {k: (_in_query(v) if isinstance(v, (bool, list)) else v) for k, v in params.items()}, body
 
 
-def test_the_description_is_version_1_0_4_and_passes_the_fabrique():
+def test_the_description_is_version_1_1_0_and_passes_the_fabrique():
     description = _description()
-    assert description["connector"]["version"] == "1.0.4"
+    assert description["connector"]["version"] == "1.1.0"
     check(description, HUBSPOT)
 
 

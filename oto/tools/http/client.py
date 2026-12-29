@@ -15,6 +15,7 @@ live in the `oto_mcp/tools/http.py` adapter.
 """
 from __future__ import annotations
 
+import io
 import threading
 import time
 from abc import ABC
@@ -24,6 +25,7 @@ from urllib.parse import unquote, urlsplit
 import requests
 from requests.auth import HTTPBasicAuth
 
+from ..common.path_segment import DOT_SEGMENT
 from .session import SessionConfig, SessionLogin, VisitorSession
 
 AUTH_MODES = ("bearer", "header", "query", "basic", "oauth2", "session", "visitor", "none")
@@ -256,11 +258,11 @@ _MAX_DECODINGS = 10  # a real path needs one or two; each one reads the whole pa
 
 
 def _stays_under_the_base(path: str) -> None:
-    """Refuse a `.` or `..` segment, however it is encoded: it would leave the path of `base_url`. What follows a `;` is
-    set aside: some servers drop it, and read `..;x` as `..`."""
+    """Refuse a `.` or `..` segment, however it is encoded: it would leave the path of `base_url`. `DOT_SEGMENT`
+    says what some servers read as one: `.. `, `..;x`."""
     read = path.split("?", 1)[0].split("#", 1)[0]
     for _ in range(_MAX_DECODINGS):
-        if any(part.split(";", 1)[0] in (".", "..") for part in read.replace("\\", "/").split("/")):
+        if any(DOT_SEGMENT.match(part) for part in read.replace("\\", "/").split("/")):
             raise ValueError("path must not hold '.' or '..' as a segment: write it in full, relative to base_url")
         read, before = unquote(read), read
         if read == before:
@@ -442,12 +444,12 @@ def _bounded(r: requests.Response, max_bytes: int) -> bytes:
     declared = r.headers.get("Content-Length")
     if declared and declared.isdigit() and int(declared) > max_bytes:
         raise ValueError(f"response of {declared} bytes > limit {max_bytes}")
-    data = bytearray()
+    data = io.BytesIO()
     for chunk in r.iter_content(64 * 1024):
-        data += chunk
-        if len(data) > max_bytes:
+        data.write(chunk)
+        if data.tell() > max_bytes:
             raise ValueError(f"response > limit {max_bytes} bytes")
-    return bytes(data)
+    return data.getvalue()  # shares the buffer: the body is not held twice
 
 
 def _charset(content_type: str) -> str:

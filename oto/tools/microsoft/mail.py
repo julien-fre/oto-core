@@ -57,7 +57,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional
 
+import requests
+
 from ..common import UpstreamHTTPError
+from ..common.bounded_read import FileTooLarge, check_max_bytes, read_bounded
 from ..common.credentials import require
 from ..common.path_segment import PathSegmentRefused, path_segment
 from ._transport import GraphBase, outlook_segment
@@ -71,7 +74,6 @@ _LIST_FIELDS = ("id,subject,from,toRecipients,ccRecipients,receivedDateTime,sent
                 "parentFolderId,webLink")
 _ATTACHMENT_FIELDS = "id,name,contentType,size,isInline,lastModifiedDateTime"
 _FILE_ATTACHMENT = "#microsoft.graph.fileAttachment"
-_CHUNK = 64 * 1024
 #: The most read of an error body, to take Graph's code and message from it.
 _ERROR_BODY_MAX = 16 * 1024
 _BODY_TAG = re.compile(r"<body[^>]*>", re.IGNORECASE)
@@ -101,16 +103,12 @@ class MailboxAccessError(UpstreamHTTPError):
                      "in Exchange and the delegated permission Mail.Read.Shared.",)
 
 
-class AttachmentTooLarge(ValueError):
+class AttachmentTooLarge(FileTooLarge):
     """An attachment above the `max_bytes` its reader accepts. `size` is the size
     Graph declared, or `None` when the content was cut off while read."""
 
-    def __init__(self, name: str, max_bytes: int, *, size: Optional[int] = None):
-        self.name = name
-        self.max_bytes = max_bytes
-        self.size = size
-        found = f"is {size} bytes" if size is not None else "goes beyond it"
-        super().__init__(f"attachment {name!r} {found}: the limit is {max_bytes} bytes")
+    def _text(self, noun: str = "attachment") -> str:
+        return super()._text(noun)
 
 
 class UnsupportedAttachment(ValueError):
@@ -132,19 +130,6 @@ class AttachmentContent:
     name: str
     content_type: str
     content: bytes
-
-
-def _read_bounded(resp: Any, name: str, max_bytes: int) -> bytes:
-    """A streamed body, refused as soon as it goes beyond `max_bytes`."""
-    declared = resp.headers.get("Content-Length")
-    if declared and declared.isdigit() and int(declared) > max_bytes:
-        raise AttachmentTooLarge(name, max_bytes, size=int(declared))
-    data = bytearray()
-    for chunk in resp.iter_content(_CHUNK):
-        data += chunk
-        if len(data) > max_bytes:
-            raise AttachmentTooLarge(name, max_bytes)
-    return bytes(data)
 
 
 def _upstream_error(resp: Any) -> UpstreamHTTPError:
@@ -252,6 +237,18 @@ class MailClient(GraphBase):
     def _written_message(self, message_id: str) -> str:
         """The path of a message to change, in the person's own mailbox."""
         return self._written("/me/messages", message_id, "message_id")
+
+    @staticmethod
+    @contextmanager
+    def _completing(lacks: str) -> Iterator[None]:
+        """An error met while completing the draft Graph just created keeps its class and
+        its code, and says that the draft exists, so that the caller does not create another one."""
+        try:
+            yield
+        except (UpstreamHTTPError, requests.RequestException) as e:
+            e.args = (f"A draft was created, not sent, {lacks}. Do not call again, it would create another draft: "
+                      f"complete this one or delete it in Outlook. {e}",)
+            raise
 
     def _created_draft(self, draft_id: str, lacks: str) -> str:
         """The path of the draft Graph just created, to complete it. A refusal says that
@@ -366,8 +363,9 @@ class MailClient(GraphBase):
             UpstreamHTTPError: Graph refused (its error code and message only,
                 never the body as received).
         """
-        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
+        if max_bytes is None:
             raise ValueError("max_bytes must be a positive integer")
+        check_max_bytes(max_bytes)
         path = (f"{self._message(message_id, mailbox)}/attachments/"
                 f"{outlook_segment(attachment_id, 'attachment_id', slashes='encoded')}")
         with self._reading(mailbox):
@@ -384,7 +382,7 @@ class MailClient(GraphBase):
             try:
                 if resp.status_code >= 400:
                     raise _upstream_error(resp)
-                content = _read_bounded(resp, name, max_bytes)
+                content = read_bounded(resp, name, max_bytes, error=AttachmentTooLarge)
                 content_type = (resp.headers.get("Content-Type") or meta.get("contentType")
                                 or "application/octet-stream")
             finally:
@@ -432,8 +430,9 @@ class MailClient(GraphBase):
             "bccRecipients": _recipients(bcc, "bcc"),
         })
         if files:
-            path = self._created_draft(draft["id"], "with its text but without its attachments")
-            self._post_attachments(f"{path}/attachments", files)
+            with self._completing("with its text but without all its attachments"):
+                path = self._created_draft(draft["id"], "with its text but without its attachments")
+                self._post_attachments(f"{path}/attachments", files)
         return draft
 
     def create_reply_draft(self, message_id: str, *, body_html: str,
@@ -449,11 +448,13 @@ class MailClient(GraphBase):
         action = "createReplyAll" if reply_all else "createReply"
         draft = self._json("POST", f"{self._written_message(message_id)}/{action}")
         lacks = "without your text nor its attachments" if files else "without your text"
-        path = self._created_draft(draft["id"], lacks)
-        updated = self._json("PATCH", path, json={
-            "body": {"contentType": "HTML",
-                     "content": _above_quote(body_html or "", draft.get("body") or {})}})
-        self._post_attachments(f"{path}/attachments", files)
+        with self._completing(lacks):
+            path = self._created_draft(draft["id"], lacks)
+            updated = self._json("PATCH", path, json={
+                "body": {"contentType": "HTML",
+                         "content": _above_quote(body_html or "", draft.get("body") or {})}})
+        with self._completing("with your text but without all its attachments"):
+            self._post_attachments(f"{path}/attachments", files)
         return updated
 
     def add_attachments(self, message_id: str,
