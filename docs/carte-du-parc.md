@@ -69,6 +69,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `mux` | Mux | 1.0.1 | clé | non | 5 | 3 | 2 | 0 | oui | 5 | non | 0 |
 | `nextmotion` | Nextmotion | 3.2.2 | clé | non | 126 | 69 | 36 | 21 | non | 0 | non | 0 |
 | `notion` | Notion | 1.1.2 | clé | non | 22 | 9 | 10 | 3 | non | 22 | non | 0 |
+| `onoff` | Onoff Business | 1.0.0 | clé | non | 18 | 14 | 3 | 1 | oui | 0 | non | 0 |
 | `openai` | OpenAI Images | 2.0.0 | clé | non | 3 | 1 | 2 | 0 | oui | 0 | non | 0 |
 | `origami` | Origami | 1.0.2 | clé | non | 19 | 12 | 2 | 5 | oui | 19 | non | 0 |
 | `pappers` | Pappers | 1.0.2 | clé | non | 4 | 4 | 0 | 0 | oui | 3 | non | 0 |
@@ -94,7 +95,7 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | `zohoanalytics` | Zoho Analytics | 1.0.2 | application du client (OAuth entre machines) | non | 4 | 4 | 0 | 0 | oui | 0 | non | 0 |
 | `zohocrm` | Zoho CRM | 1.0.1 | application du client (OAuth entre machines) | non | 10 | 7 | 3 | 0 | oui | 0 | non | 0 |
 | `zohodesk` | Zoho Desk | 1.0.1 | application du client (OAuth entre machines) | non | 21 | 17 | 4 | 0 | oui | 0 | non | 0 |
-| **total : 77** |  |  |  |  | 1788 | 1138 | 403 | 247 |  | 1156 |  | 0 |
+| **total : 78** |  |  |  |  | 1806 | 1152 | 406 | 248 |  | 1156 |  | 0 |
 
 ## Par type
 
@@ -105,4 +106,4 @@ Un connecteur à plusieurs accès (`accesses`) a le type de chacun, et compte da
 | compte de service (assertion signée) | 1 | 6 |
 | clé de l'hôte | 2 | 30 |
 | sans clé | 0 | 0 |
-| clé | 58 | 1614 |
+| clé | 59 | 1632 |
