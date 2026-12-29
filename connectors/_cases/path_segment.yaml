@@ -36,6 +36,28 @@ cases:
   - { name: dot_before_a_semicolon, value: ".;", refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
   - { name: kept_two_dots_before_a_semicolon, value: "a/..;/b", slashes: kept, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
   - { name: encoded_two_dots_before_a_semicolon, value: "a/..;x/b", slashes: encoded, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: two_dots_before_a_question_mark, value: "..?x", refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: two_dots_before_a_hash, value: "..#x", refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: one_dot_before_a_question_mark, value: ".?", refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: kept_two_dots_before_a_question_mark, value: "a/..?x", slashes: kept, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: encoded_two_dots_before_an_escaped_hash, value: "a/..%23x", slashes: encoded, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: refused_two_dots_before_an_escaped_question_mark, value: "..%3Fx", slashes: refused, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: refused_two_dots_before_a_twice_escaped_question_mark, value: "..%253Fx", slashes: refused, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: a_hash_after_a_letter, value: "C#", written: "C%23" }
+  - { name: a_question_mark_after_a_letter, value: "a..?x", written: "a..%3Fx" }
+  - { name: three_dots_before_a_hash, value: "...#x", written: "...%23x" }
+  - { name: two_dots_before_a_space, value: ".. ", refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: two_dots_after_a_space, value: " ..", refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: one_dot_between_spaces, value: " . ", refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: two_dots_before_a_no_break_space, value: "..\u00a0", refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: two_dots_before_a_space_and_a_semicolon, value: ".. ;x", refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: kept_two_dots_before_a_space, value: "a/.. /b", slashes: kept, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: encoded_two_dots_before_an_escaped_space, value: "a/..%20/b", slashes: encoded, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: refused_two_dots_before_an_escaped_space, value: "..%20", slashes: refused, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: refused_two_dots_after_a_twice_escaped_space, value: "%2520..", slashes: refused, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
+  - { name: spaces_around_an_identifier_are_sent, value: " a b ", written: "%20a%20b%20" }
+  - { name: two_dots_then_a_space_and_a_letter, value: ".. a", written: "..%20a" }
+  - { name: three_dots_before_a_space, value: "... ", written: "...%20" }
   - { name: refused_two_dots_before_an_escaped_semicolon, value: "..%3b", slashes: refused, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
   - { name: refused_twice_escaped_dots_before_a_semicolon, value: "%252e%252e;x", slashes: refused, refused: "must not be '.' or '..', nor hold one as a path segment: give the value exactly as the service returns it." }
   - { name: escaped_dot, value: "%2e", refused: "must not hold a percent sign: give the value exactly as the service returns it, not percent-encoded." }

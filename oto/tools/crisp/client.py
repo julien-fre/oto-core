@@ -80,7 +80,7 @@ def basic_signature(token_identifier: str, token_key: str) -> str:
 def _tree_path(value: Any) -> str:
     """A knowledge base tree path: its segments encoded one by one, `/` kept."""
     if not isinstance(value, str) or not value.strip("/ "):
-        raise ValueError(f"`tree_path` must be a non-empty path; got {value!r}.")
+        raise ValueError(f"`tree_path` must be a non-empty path.")
     return path_segment(value.strip("/"), "tree_path", slashes="kept", safe="@")
 
 
@@ -155,7 +155,7 @@ class CrispClient(WritesMixin):
         self.token_key = require(token_key, "CRISP_TOKEN_KEY")
         self.website_id = require(website_id, "CRISP_WEBSITE_ID")
         if not isinstance(self.website_id, str) or not _WEBSITE_ID.match(self.website_id):
-            raise ValueError(f"`website_id` must be letters, digits and `-`; got {self.website_id!r}.")
+            raise ValueError(f"`website_id` must be letters, digits and `-`.")
         self.base_url = f"{self.BASE_URL}/website/{path_segment(self.website_id, 'website_id')}"
         self.session = requests.Session()
         # Credentials in the HEADER only — never in the URL, which ends up in
